@@ -17,7 +17,7 @@
  * write to. A tab that never read has no bucket to forget.
  */
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileFindRequest } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { FindWorkspaceFile, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from './rpc.ts'
