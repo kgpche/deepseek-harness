@@ -88,6 +88,41 @@ describe('FileNavigator beside a preview', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
+  it('marks only its own file, never a directory its navigation names', async () => {
+    const h = mountNavigator('/outside/notes.log')
+    h.placement.params = { path: `${ROOT}/src` }
+    h.rerender()
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    // A file outside the tree has no row; the page's folder is not this tab's location.
+    expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
+  it('never draws the hidden folder only the files page could name', async () => {
+    const h = mountNavigator(A)
+    h.placement.params = { path: `${ROOT}/.agents` }
+    h.rerender()
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: { entries: [...ROOT_LEVEL.entries, { name: '.agents', type: 'directory' }], truncated: false } }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    // The folder belongs to the files page; a preview beside it keeps hidden entries hidden.
+    expect(h.view.container.querySelector(`[data-files-path="${ROOT}/.agents"]`)).toBeNull()
+  })
+
+  it('neither marks nor expands a directory its address names, which the Host refused as a file', async () => {
+    // A link through a symlink to a folder is listed as a directory and read as no regular file.
+    const h = mountNavigator(sessionFileAddress(SESSION, `${ROOT}/src`))
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(src).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('false')
+    expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
   it('keeps the tree, its width and its scroll when another file\'s tab of the pane remounts it', async () => {
     const h = mountNavigator(A)
     await revealSrc(h)
@@ -165,6 +200,17 @@ describe('FileNavigator beside a preview', () => {
     fireEvent.contextMenu(row)
     expect(h.view.queryByRole('menuitem')).toBeNull()
     expect(h.onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the row menu\'s keyboard trigger beside Enter, which opens pinned', async () => {
+    const h = mountNavigator(A)
+    await revealSrc(h)
+    const row = within(h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src/b.ts"]`)!).getByRole('button', { name: 'b.ts' })
+    fireEvent.keyDown(row, { key: 'ContextMenu' })
+    expect(h.shared.openMenu).toHaveBeenCalledTimes(1)
+    expect(h.onOpen).not.toHaveBeenCalled()
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(h.onOpen).toHaveBeenCalledExactlyOnceWith(B, true)
   })
 
   it.each([false, true])('replaces the preview with a file not yet open, in its strip slot or its floating panel (floating: %s)', async (floating) => {

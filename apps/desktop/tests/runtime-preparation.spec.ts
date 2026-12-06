@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
@@ -91,11 +91,15 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'] as const)('prepares %s 
   if (!windows) expect(statSync(join(runtime, 'cli', 'bin', 'dsh')).mode & 0o100).toBeTruthy()
   expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
   expect(existsSync(join(runtime, 'cli', 'command-path.ps1'))).toBe(true)
+  // A target on this host's platform probes the extracted Electron (the
+  // execFileSync mock); a cross target cannot run it and reads the
+  // primary-runtime lock instead.
+  const platform = windows ? 'win32' : target === 'linux-x64' ? 'linux' : 'darwin'
+  const { nodeVersion } = JSON.parse(readFileSync(
+    resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'primary-runtime', 'lock.json'), 'utf8')) as { nodeVersion: string }
   expect(JSON.parse(readFileSync(join(runtime, 'versions.json'), 'utf8'))).toEqual({
     schemaVersion: 1,
-    // Same-host targets probe the extracted Electron (the execFileSync mock);
-    // a cross target cannot run it and reads the primary-runtime lock instead.
-    node: target === 'linux-x64' ? '24.18.1' : '24.21.0',
+    node: platform === process.platform ? '24.18.1' : nodeVersion,
     pnpm: '11.7.0',
   })
   expect(state.preparePrimary).toHaveBeenCalledWith({ deferSmoke: windows })
