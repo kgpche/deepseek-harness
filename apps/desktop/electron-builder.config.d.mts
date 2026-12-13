@@ -9,19 +9,10 @@ export interface DesktopElectronBuilderConfig {
   readonly directories: {
     readonly output: string
   }
-  // The dsh archive members are absent on Linux, which ships the tree as physical resources instead.
-  readonly files: readonly (string
-    | { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }
-    | { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] })[]
+  readonly files: readonly [...string[], { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }, { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] }]
   readonly extraMetadata: { readonly dshDesktopAppId: string }
   readonly asarUnpack: readonly string[]
-  readonly extraResources: readonly [
-    { readonly from: string, readonly to: 'runtime' },
-    ...({ readonly from: string, readonly to: 'dsh' }
-      | { readonly from: string, readonly to: 'dsh/node_modules' }
-      | { readonly from: string, readonly to: 'icon.png' }
-      | { readonly from: string, readonly to: 'tray.ico' })[],
-  ]
+  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
     readonly extendInfo: {
       readonly CFBundleLocalizations: readonly string[]
@@ -48,14 +39,13 @@ export interface DesktopElectronBuilderConfig {
     }
   }
   readonly linux: {
-    readonly icon: string
-    readonly category: 'Development'
     readonly executableName: 'deepseek-harness'
     readonly syncDesktopName: true
+    readonly icon: string
     readonly target: readonly ['AppImage', 'deb']
   }
   readonly deb: {
-    readonly maintainer: string
+    readonly maintainer: 'DeepSeek Harness'
   }
   readonly nsis: {
     readonly uninstallDisplayName: '${productName}'

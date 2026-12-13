@@ -24,15 +24,14 @@ export async function smokePreparedRuntime(
 ): Promise<void> {
   const cache = await mkdtemp(join(tmpdir(), 'desktop-native-smoke-'))
   const environment = { ...scrubWindowsSigningEnvironment(process.env), NODE_OPTIONS: '',
-    ...(process.env.DSH_DESKTOP_MAC_CROSS === '1' ? { DSH_DESKTOP_MAC_CROSS: '1' } : {}),
     NARB_NATIVE_CACHE_DIR: cache, NARB_DISABLE_NATIVE_CACHE: '0' }
   try {
     const archive = runtimeArchivePath(root)
     if (archive !== undefined) await verifyRuntimeArchive(archive, descriptor)
-    // A cross-build's host Node cannot satisfy the fixture's platform/arch
-    // identity checks against the foreign payload; those identities hold by
-    // construction from the locked runtime, so the cross smoke stops here.
-    if (descriptor.platform !== process.platform || descriptor.arch !== process.arch) return
+    // A macOS cross-build cannot execute the foreign Electron binary on its
+    // Linux host, so it stops at archive integrity; the unsigned app's first
+    // launch on macOS is its acceptance check.
+    if (process.env.DSH_DESKTOP_MAC_CROSS === '1') return
     const { stdout } = await promisify(execFile)(node, [
       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
     ], { timeout: 120_000, windowsHide: true,
@@ -47,12 +46,7 @@ export async function smokePreparedRuntime(
       throw error
     })
     process.stdout.write(stdout)
-    // The Host startup smoke launches the payload's own binaries; a cross
-    // build's host cannot run them, and the unsigned app's first real launch
-    // on macOS is the acceptance check.
-    if (descriptor.platform === process.platform && descriptor.arch === process.arch) {
-      await smokeDesktopRuntime(root, node, descriptor, environment, resourcesRuntime)
-    }
+    await smokeDesktopRuntime(root, node, descriptor, environment, resourcesRuntime)
   } finally {
     await rm(cache, { recursive: true, force: true })
   }

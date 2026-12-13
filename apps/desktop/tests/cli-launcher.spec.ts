@@ -20,16 +20,17 @@ function fixture() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   const application = join(root, 'Application 中文 with spaces.app')
-  const platform = process.platform === 'win32' ? 'win32' : 'darwin'
+  const platform = process.platform
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') throw new Error(`unsupported test host ${platform}`)
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
   prepareDesktopCli(cli, platform)
-  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness'] : ['DeepSeek Harness.exe'])
+  const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], linux: ['deepseek-harness'], win32: ['DeepSeek Harness.exe'] }[platform]
+  const electron = join(application, ...executablePath)
   mkdirSync(dirname(electron), { recursive: true })
   if (platform === 'win32') copyFileSync(process.execPath, electron)
   else symlinkSync(process.execPath, electron)
-  const entryBase = join(resources, 'app.asar', 'dsh')
-  const entry = join(entryBase, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
+  const entry = join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
   mkdirSync(dirname(entry), { recursive: true })
   writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
   writeFileSync(entry, [
@@ -60,7 +61,7 @@ function fixture() {
     child.stderr.setEncoding('utf8').on('data', (text: string) => { stderr += text })
     return { child, closed, stdout: () => stdout, stderr: () => stderr }
   }
-  return { root, command, start, resources }
+  return { root, command, start }
 }
 
 it('preserves common arguments, cwd, environment, binary input, stderr and exit status', async () => {
@@ -85,26 +86,4 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
   run.child.stdin.end()
   expect(await run.closed, run.stderr()).toBe(23)
   expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
-})
-
-it.skipIf(process.platform !== 'linux')('runs the bundled standalone Node when the installation ships one', async () => {
-  const f = fixture()
-  const bin = join(f.resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin')
-  mkdirSync(bin, { recursive: true })
-  symlinkSync(process.execPath, join(bin, 'node'))
-  const entry = join(f.resources, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-  mkdirSync(dirname(entry), { recursive: true })
-  writeFileSync(join(dirname(entry), 'package.json'), '{"type":"module"}\n')
-  writeFileSync(entry, [
-    'process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), nodeMode: process.env.ELECTRON_RUN_AS_NODE }))',
-    'process.exitCode = 23',
-    '',
-  ].join('\n'))
-  const run = f.start(['--version'])
-  run.child.stdin.end()
-  expect(await run.closed, run.stderr()).toBe(23)
-  // The standalone Node branch reads the physical dsh tree and sets no Electron Node mode.
-  const report = JSON.parse(run.stdout()) as Record<string, unknown>
-  expect(report).toMatchObject({ args: ['--version'], cwd: f.root })
-  expect(report).not.toHaveProperty('nodeMode')
 })

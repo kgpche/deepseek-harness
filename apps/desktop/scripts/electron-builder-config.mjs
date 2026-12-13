@@ -79,14 +79,17 @@ export function createElectronBuilderConfig(
   let dshDestination
   let windowsCode = []
   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
-  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@vscode/ripgrep-*/bin/rg',
+  const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
     // Windows starts the Computer Use helper from its publish directory, where the executable reads the
     // configuration files beside it from disk. ASAR entries are invisible to that process.
-    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*']
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*',
+    // The animator reads the files its build leaves beside it from disk: the border shader on macOS, and its
+    // configuration file on Windows.
+    '**/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
@@ -146,8 +149,6 @@ export function createElectronBuilderConfig(
       // A falsy result tells electron-builder to omit its production node_modules collection.
       return true
     },
-    // Linux runs the dsh tree under the standalone Node, which cannot read inside an ASAR archive,
-    // so its dsh payload ships as physical resources instead of application archive members.
     files: [
       'lib/main.js',
       'lib/operation-report-worker.js',
@@ -164,20 +165,13 @@ export function createElectronBuilderConfig(
       'package.json',
       '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
       '!node_modules/**/*.tsbuildinfo',
-      ...(resolvedPlatform === 'linux' ? [] : [
-        { from: buildPaths.dsh, to: 'dsh', filter: ['**/*'] },
-        // electron-builder excludes a source directory's root node_modules.
-        { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*'] },
-      ]),
+      { from: buildPaths.dsh, to: 'dsh', filter: ['**/*'] },
+      // electron-builder excludes a source directory's root node_modules.
+      { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*'] },
     ],
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
-      // electron-builder excludes a source directory's root node_modules here too.
-      ...(resolvedPlatform === 'linux' ? [
-        { from: buildPaths.dsh, to: 'dsh', filter: ['**/*'] },
-        { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*'] },
-      ] : []),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -276,16 +270,21 @@ export function createElectronBuilderConfig(
       },
       target: ['nsis'],
     },
+    // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
+    ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
-      // Standard-size set: hicolor's index.theme ignores nonstandard icon directories such as 1104x1104.
+      executableName: 'deepseek-harness',
+      executableArgs: [],
+      // A standard-size icon set: hicolor's index.theme declares directories only up to 512x512,
+      // so the single 1024 source would install under an ignored directory and the desktop entry's
+      // icon would fall back to the generic one.
       icon: fileURLToPath(new URL('../resources/icon-linux', import.meta.url)),
       category: 'Development',
-      // The deb desktop entry and /opt layout name the installed binary after this;
-      // the packaged cli/dsh launcher execs it beside the resources directory.
-      executableName: 'deepseek-harness',
       // Matches the desktop file to package.json desktopName, which Electron reports
       // as the Wayland app_id / WM_CLASS so docks group the running window with this entry.
       syncDesktopName: true,
+      // The deb keeps `apt install` available beside the AppImage; its desktop
+      // entry and /opt layout name the installed binary after executableName.
       target: ['AppImage', 'deb'],
     },
     deb: {

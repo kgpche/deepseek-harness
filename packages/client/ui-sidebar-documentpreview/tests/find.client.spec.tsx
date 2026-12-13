@@ -10,10 +10,13 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { createElement, useCallback, type ReactNode } from 'react'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { WorkspaceFileFind } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { TextPreview } from '../src/client/TextPreview.tsx'
-import { harness, page, PATH, settle, TAB_ID } from './fixtures.client.ts'
+import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
+import type { DocumentBodyOwner, DocumentScrollNavigation } from '../src/client/document/contract.ts'
+import { documentSlots, harness, page, PATH, settle, TAB_ID } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -47,6 +50,21 @@ const found = (matches: readonly MatchNote[], truncated = false): RemoteResult<W
 /** The counter's current text, read off the bar. */
 const count = (container: HTMLElement): string | null =>
   container.querySelector('[data-textpreview-find-count]')?.getAttribute('data-textpreview-find-count') ?? null
+
+type VirtualBodyProps = {
+  readonly scrollportRef: DocumentBodyOwner['scrollportRef']
+  readonly navigation: DocumentScrollNavigation
+}
+
+/** A virtualized body: it owns its scrollport and reveals lines through the navigation it reports. */
+function VirtualBody({ scrollportRef, navigation }: VirtualBodyProps): ReactNode {
+  const bind = useCallback((scrollport: HTMLElement | null): void => { scrollportRef(scrollport, navigation) }, [scrollportRef, navigation])
+  return <div data-virtual ref={bind} />
+}
+
+/** The document slot with the virtualized body in place of the plain one. */
+const virtualSlots = (navigation: DocumentScrollNavigation): TextPreviewProps['renderSlot'] =>
+  documentSlots((_key: unknown, owner: unknown) => createElement(VirtualBody, { ...owner as object, navigation } as VirtualBodyProps))
 
 /** Render one body with its first page and focus it, so the command answers here. */
 async function mounted() {
@@ -135,6 +153,23 @@ describe('the find bar', () => {
     expect(find?.landed).toBe(0)
     // The landing scrolled the body to the match's line.
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(LINE_HEIGHT)
+  })
+
+  it('lands a match on a renderer-owned scrollport by revealing its line, leaving the offset to its scroll event', async () => {
+    const h = harness({ 1: page(1, ['alpha here', 'no match', 'alpha again'], false) })
+    const navigation = { revealLine: vi.fn(), restoreScroll: vi.fn() }
+    const view = render(<TextPreview {...h.props()} renderSlot={virtualSlots(navigation)} />)
+    await settle()
+    await act(async () => { fireEvent.click(view.container.querySelector('[data-textpreview-tool="find"]')!) })
+    const input = view.container.querySelector('[data-textpreview-find-input]') as HTMLInputElement
+    h.find.mockReturnValue(Promise.resolve(found([{ lineNumber: 3, start: 0, end: 5 }])))
+    await act(async () => { fireEvent.change(input, { target: { value: 'alpha' } }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    await settle()
+    expect(navigation.revealLine).toHaveBeenCalledTimes(1)
+    expect(navigation.revealLine).toHaveBeenCalledWith(3)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.find?.landed).toBe(0)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(0)
   })
 
   it('drops a settlement the bar has left behind and shows a failed run', async () => {

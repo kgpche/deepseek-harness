@@ -7,7 +7,6 @@ import { resolveWindowsPackageSettings } from '../scripts/windows-package-settin
 
 const WINDOWS = { platform: 'win32', arch: 'x64' } as const
 const MACOS = { platform: 'darwin', arch: 'arm64' } as const
-const LINUX = { platform: 'linux', arch: 'x64' } as const
 const POLICY = { DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
   DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }) }
 const RELEASE = { ...POLICY, DSH_DESKTOP_APP_ID: 'com.example.desktop', DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
@@ -24,6 +23,25 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 }
 
 describe('Desktop local packaging configuration', () => {
+  it('rejects unsupported packaging platforms', () => {
+    // @ts-expect-error JavaScript callers can supply unsupported platforms.
+    expect(() => loadDesktopPackageEnvironment('freebsd', {}, '.')).toThrow('Unsupported Desktop packaging platform: freebsd')
+  })
+
+  it.each(['test', 'production'])('loads the Linux %s preset without signing files', async (preset) => {
+    await withDirectory(async (directory) => {
+      await mkdir(join(directory, 'presets'))
+      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: RELEASE.DSH_DESKTOP_APP_ID,
+        DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }
+      await writeFile(join(directory, 'presets', `${preset}.env`),
+        Object.entries({ ...settings, DSH_DESKTOP_AUTO_UPDATE_ENV: preset }).map(([key, value]) => `${key}=${value}`).join('\n'))
+      const selected = loadDesktopPackageEnvironment('linux', { DSH_PACKAGING_PRESET: preset,
+        DSH_PACKAGING_CONFIG_DIR: directory, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, directory)
+      validateDesktopPackageEnvironment(selected, { platform: 'linux', arch: 'x64' })
+      expect(selected.DSH_DESKTOP_UPDATE_CHANNEL).toBe('nightly')
+    })
+  })
+
   it('loads file-owned compression and defaults to fast Windows archive compression', async () => {
     expect(resolveWindowsPackageSettings({}).compressionLevel).toBe(3)
     await withDirectory(async (directory) => {
@@ -263,15 +281,6 @@ describe('Desktop local packaging configuration', () => {
     expect(() => { validateDesktopPackageEnvironment(local, MACOS) })
       .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
     expect(() => { validateDesktopPackageEnvironment(RELEASE, MACOS) }).toThrow('DSH_DESKTOP_MACOS_SIGNING_IDENTITY')
-  })
-
-  it('accepts unsigned Linux local defaults and rejects every signed Linux mode without a signing or update feed', () => {
-    const local = localUnsignedPackageEnvironment({})
-    expect(() => { validateDesktopPackageEnvironment(local, LINUX, { unsigned: true }) }).not.toThrow()
-    expect(() => { validateDesktopPackageEnvironment(local, LINUX) })
-      .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
-    expect(() => { validateDesktopPackageEnvironment(RELEASE, LINUX) })
-      .toThrow('desktop auto-update: unsupported target linux-x64')
   })
 
   it('accepts one local npm registry mirror and rejects other registry forms', () => {

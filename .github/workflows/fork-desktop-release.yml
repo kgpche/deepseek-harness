@@ -92,8 +92,9 @@ jobs:
 
   # The fork account's macOS runners never provision, so cross-build the mac
   # targets from Linux instead: unsigned mode skips the keychain and
-  # notarization, and app-builder assembles the DMG without macOS tools. If
-  # this leg fails the release still ships what succeeded.
+  # notarization, and DSH_DESKTOP_MAC_CROSS emits a zip, because the DMG
+  # builder needs macOS tools. If this leg fails the release still ships what
+  # succeeded.
   mac-cross:
     name: ${{ matrix.target }} (from Linux)
     runs-on: ubuntu-latest
@@ -184,15 +185,17 @@ jobs:
           notes=$(cat <<'NOTES'
           DeepSeek Harness — fork build (unsigned)
 
-          Enhancements over upstream: Linux desktop support (deb), frameless
-          Linux window with traffic-light controls, VSCode-style workspace
-          file browsing (split panes, preview/pin, find in file), UTF-16/BOM
-          file viewing.
+          Enhancements over upstream: a Linux `.deb` beside upstream's
+          AppImage, a frameless Linux window with traffic-light controls that
+          quits on close, VSCode-style workspace file browsing (split panes,
+          preview/pin, find in file), UTF-16/BOM file viewing.
 
-          - **Linux (deb)**: `sudo dpkg -i *.deb` — no signing needed.
+          - **Linux (deb)**: `sudo apt install ./deepseek-harness-*.deb`.
+          - **Linux (AppImage)**: `chmod +x *.AppImage && ./*.AppImage` — the
+            same package upstream ships.
           - **Windows (exe)**: unsigned — SmartScreen will warn; choose
             "More info" → "Run anyway".
-          - **macOS (dmg/zip)**: unsigned — Gatekeeper blocks first launch;
+          - **macOS (zip)**: unsigned — Gatekeeper blocks first launch;
             run `xattr -cr "/Applications/DeepSeek Harness.app"` (or the
             equivalent path where you installed it) once.
 

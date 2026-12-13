@@ -1,4 +1,4 @@
-/** Install and use a local dependency with the packaged pnpm and the bundled Node launcher. */
+/** Install and use a local dependency with the packaged pnpm and Electron Node launcher. */
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -13,15 +13,7 @@ import { delimiter, join } from 'node:path'
  * @returns {Promise<void>} Resolves after execution and removal of the private installation.
  */
 export async function checkPnpm(resourcesRuntime) {
-  // Linux drives the bundled standalone Node; every other platform drives Electron in Node mode.
-  // A cross-build (DSH_DESKTOP_MAC_CROSS) runs the payload checks under the
-  // build host's Node, which this identity assertion cannot see.
-  if (process.platform === 'linux' && process.env.DSH_DESKTOP_MAC_CROSS !== '1') {
-    assert.equal(process.execPath, join(resourcesRuntime, 'primary-runtime', 'dependencies', 'node', 'bin', 'node'),
-      'Run the package-manager smoke with the bundled standalone Node')
-  } else if (process.platform === 'darwin') {
-    assert.ok(process.versions.electron, 'Run the package-manager smoke with Electron Node mode')
-  }
+  assert.ok(process.versions.electron, 'Run the package-manager smoke with Electron Node mode')
   assert.equal(existsSync(join(resourcesRuntime, 'pnpm')), false, 'Desktop must ship only primary-runtime pnpm')
   const primary = join(resourcesRuntime, 'primary-runtime')
   const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
@@ -44,7 +36,7 @@ export async function checkPnpm(resourcesRuntime) {
 const assert = require('node:assert/strict')
 assert.equal(require('desktop-pnpm-smoke-dependency').answer, 42)
 assert.equal(process.execPath, ${JSON.stringify(process.execPath)})
-assert.equal(Boolean(process.versions.electron), ${JSON.stringify(process.platform !== 'linux')})
+assert.equal(process.versions.electron, ${JSON.stringify(process.versions.electron)})
 assert.ok(process.execArgv.includes('--expose-internals'))
 assert.equal(typeof require('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
 console.log('desktop-node-script-ok')
@@ -73,5 +65,5 @@ console.log('desktop-node-script-ok')
 if (import.meta.main) {
   assert.ok(process.argv[2], 'Pass the packaged runtime directory')
   await checkPnpm(process.argv[2])
-  console.log('desktop pnpm: offline installation and bundled-runtime package script passed')
+  console.log('desktop pnpm: offline installation and Electron Node package script passed')
 }

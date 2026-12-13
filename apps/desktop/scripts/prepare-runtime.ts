@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
 import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
-import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { packagingStep } from './packaging-step.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { prepareDesktopCli } from './prepare-cli.ts'
@@ -16,6 +16,21 @@ import { prepareCommandLink } from './prepare-command-link.ts'
 
 const BUILD_PATHS = resolveDesktopTargetBuildPaths()
 const RUNTIME_ROOT = BUILD_PATHS.runtime
+const REPOSITORY_ROOT = resolve(import.meta.dirname, '..', '..', '..')
+
+/** Node version the payload's standalone runtime is locked to, which a cross-build reports for Electron. */
+function crossBuildNodeVersion(): string {
+  const lock = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'scripts', 'primary-runtime', 'lock.json'), 'utf8')) as { nodeVersion?: string }
+  if (lock.nodeVersion === undefined) throw new Error('desktop runtime: primary-runtime lock has no Node version for the cross-build')
+  return lock.nodeVersion
+}
+
+/** Minimum macOS version the extracted Electron bundle declares. */
+function electronMinimumSystemVersion(): string {
+  return execFileSync('/usr/libexec/PlistBuddy', [
+    '-c', 'Print LSMinimumSystemVersion', join(BUILD_PATHS.electron, 'Electron.app', 'Contents', 'Info.plist'),
+  ], { encoding: 'utf8' }).trim()
+}
 
 type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
 
@@ -23,22 +38,15 @@ type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
 async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
   const require = createRequire(import.meta.url)
   const { version } = require('electron/package.json') as { version: string }
-  const REPOSITORY_ROOT = resolve(import.meta.dirname, '..', '..', '..')
   const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
     () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
-  // Windows and Linux distributions extract the binary at the archive root; macOS nests it in an app bundle.
-  const binaryName = platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron'
-  const executable = join(BUILD_PATHS.electron, binaryName)
+  const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
   // A cross-build cannot run a foreign-OS binary; the payload's standalone
   // Node carries the same major the smoke asserts against (primary-runtime
-  // lock), so its version from the lockfile stands in.
-  if (platform !== process.platform) {
-    const lock = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'scripts', 'primary-runtime', 'lock.json'), 'utf8')) as { nodeVersion?: string }
-    if (lock.nodeVersion === undefined) throw new Error('desktop runtime: primary-runtime lock has no Node version for the cross-build')
-    return lock.nodeVersion
-  }
+  // lock), so the locked version stands in for Electron's.
+  if (platform !== process.platform) return crossBuildNodeVersion()
   return execFileSync(executable, ['-p', 'process.versions.node'], {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   }).trim()
@@ -52,11 +60,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
   if (platform === 'darwin') {
     // PlistBuddy reads the bundle's minimum system version; a cross-build has
     // no macOS host, so Electron's own package requirement stands in.
-    const minimumVersion = process.platform === 'darwin'
-      ? execFileSync('/usr/libexec/PlistBuddy', [
-        '-c', 'Print LSMinimumSystemVersion', join(BUILD_PATHS.electron, 'Electron.app', 'Contents', 'Info.plist'),
-      ], { encoding: 'utf8' }).trim()
-      : '10.15.0'
+    const minimumVersion = process.platform === 'darwin' ? electronMinimumSystemVersion() : '10.15.0'
     prepareCommandLink(cli, arch, minimumVersion)
   }
   cpSync(join(import.meta.dirname, '..', 'lib', 'command-manager-entry.js'), join(cli, 'command-manager.js'))

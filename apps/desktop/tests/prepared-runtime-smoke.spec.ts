@@ -37,15 +37,7 @@ it('retains payload progress and termination details when the child fails', asyn
   payload.mockRejectedValueOnce(failure)
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
-  // win32 fixture on a linux host skips the foreign payload; force the
-  // same-platform path so the failure plumbing still runs.
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
-  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
-  try {
-    await expect(smokePreparedRuntime(root, join(root, 'electron'), join(root, 'runtime'), descriptor)).rejects.toBe(failure)
-  } finally {
-    Object.defineProperty(process, 'platform', platform)
-  }
+  await expect(smokePreparedRuntime(root, join(root, 'electron'), join(root, 'runtime'), descriptor)).rejects.toBe(failure)
   expect(stdout).toHaveBeenCalledWith('payload output\n')
   expect(stderr).toHaveBeenCalledWith('runtime payload: pty\n')
   expect(stderr).toHaveBeenCalledWith('runtime payload: killed=true, signal=SIGTERM\n')
@@ -64,24 +56,27 @@ it('smokes an x64 target verified on an arm64 build host without revalidating ag
   const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)
   const electron = join(root, 'target-electron')
   const resources = join(root, 'runtime')
-  // The darwin target on this (linux) host is a cross payload: the smoke
-  // skips, so mirror that and run the payload through the same-platform
-  // assertion below by pretending the host matches.
   await smokePreparedRuntime(root, electron, resources, descriptor)
-  expect(payload.mock.calls.length).toBe(0)
-  expect(smokeDesktopRuntime).not.toHaveBeenCalled()
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
-  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
-  Object.defineProperty(process, 'arch', { ...hostArch, value: 'x64' })
-  try {
-    await smokePreparedRuntime(root, electron, resources, descriptor)
-  } finally {
-    Object.defineProperty(process, 'platform', platform)
-    Object.defineProperty(process, 'arch', hostArch)
-  }
   expect(payload.mock.calls[0]![0]).toBe(electron)
   expect(payload.mock.calls[0]![1]).toEqual(expect.arrayContaining([root, resources]))
   expect(smokeDesktopRuntime).toHaveBeenCalledWith(root, electron, descriptor, expect.any(Object), resources)
   const environment = vi.mocked(smokeDesktopRuntime).mock.calls[0]![3]
   expect(existsSync(environment.NARB_NATIVE_CACHE_DIR!)).toBe(false)
+})
+
+it('runs neither executable for a macOS cross-build, whose Linux host cannot run the target', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'prepared-runtime-cross-'))
+  roots.push(root)
+  vi.stubEnv('DSH_DESKTOP_MAC_CROSS', '1')
+  const fixture = runtimeFixture(root)
+  const target = { platform: 'darwin' as const, arch: 'arm64' as const }
+  writeDesktopRuntime(root, fixture.release, fixture.sharedPackages.map(entry => entry.name), target)
+  const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)
+  try {
+    await expect(smokePreparedRuntime(root, join(root, 'electron'), join(root, 'runtime'), descriptor)).resolves.toBeUndefined()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  expect(payload).not.toHaveBeenCalled()
+  expect(smokeDesktopRuntime).not.toHaveBeenCalled()
 })
