@@ -6,8 +6,6 @@ export const ja = {
   'ok': 'OK',
   'cancel': 'キャンセル',
   'close': '閉じる',
-  'window.minimize': '最小化',
-  'window.maximize': '最大化または元に戻す',
   'copy': 'コピー',
   'copied': 'コピーしました',
   'codeBlock.title': 'コードブロック',

@@ -41,14 +41,14 @@ export const DESKTOP_IPC = {
   updatesChannelChanged: 'dsh-desktop:updates-channel-changed',
   updatesStatus: 'dsh-desktop:updates-status',
   updatesOpen: 'dsh-desktop:updates-open',
-  windowMinimize: 'dsh-desktop:window-minimize',
-  windowToggleMaximize: 'dsh-desktop:window-toggle-maximize',
-  windowClose: 'dsh-desktop:window-close',
   updatesPresentation: 'dsh-desktop:updates-presentation',
   nativeThemeSet: 'dsh-desktop:native-theme-set',
   windowFullscreen: 'dsh-desktop:window-fullscreen',
   windowsAppearance: 'dsh-desktop:windows-appearance',
+  linuxMaximized: 'dsh-desktop:linux-maximized',
+  linuxCaption: 'dsh-desktop:linux-caption',
   windowsMenu: 'dsh-desktop:windows-menu',
+  terminalSelectAll: 'dsh-desktop:terminal-select-all',
   sharedTexture: 'dsh-desktop:shared-texture',
   sharedTextureImported: 'dsh-desktop:shared-texture-imported',
   sharedTextureReleased: 'dsh-desktop:shared-texture-released',
@@ -97,15 +97,6 @@ export interface DesktopUpdatePresentation {
   readonly configurationError?: DesktopChannelState['error']
 }
 
-/** Frameless-window controls, drawn by the client's own chrome on platforms without a native title bar. */
-export interface DesktopWindowApi {
-  minimize(): Promise<void>
-  /** Restore when maximized, maximize when not; a no-op in fullscreen. */
-  toggleMaximize(): Promise<void>
-  /** Starts the window's normal close path, including any close confirmation. */
-  close(): Promise<void>
-}
-
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface DshDesktopProductApi {
   readonly fileActions: DesktopFileActions
@@ -114,7 +105,6 @@ export interface DshDesktopProductApi {
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi
-  readonly window: DesktopWindowApi
   /**
    * Local machine description for the feedback questionnaire.
    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.

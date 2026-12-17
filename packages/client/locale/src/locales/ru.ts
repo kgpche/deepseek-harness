@@ -6,8 +6,6 @@ export const ru = {
   'ok': 'OK',
   'cancel': 'Отмена',
   'close': 'Закрыть',
-  'window.minimize': 'Свернуть',
-  'window.maximize': 'Развернуть или восстановить',
   'copy': 'Копировать',
   'copied': 'Скопировано',
   'codeBlock.title': 'Блок кода',

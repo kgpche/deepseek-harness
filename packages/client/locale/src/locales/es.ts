@@ -6,8 +6,6 @@ export const es = {
   'ok': 'OK',
   'cancel': 'Cancelar',
   'close': 'Cerrar',
-  'window.minimize': 'Minimizar',
-  'window.maximize': 'Maximizar o restaurar',
   'copy': 'Copiar',
   'copied': 'Copiado',
   'codeBlock.title': 'Bloque de código',

@@ -186,8 +186,7 @@ jobs:
           DeepSeek Harness — fork build (unsigned)
 
           Enhancements over upstream: a Linux `.deb` beside upstream's
-          AppImage, a frameless Linux window with traffic-light controls that
-          quits on close, VSCode-style workspace file browsing (split panes,
+          AppImage, VSCode-style workspace file browsing (split panes,
           preview/pin, find in file), UTF-16/BOM file viewing.
 
           - **Linux (deb)**: `sudo apt install ./deepseek-harness-*.deb`.

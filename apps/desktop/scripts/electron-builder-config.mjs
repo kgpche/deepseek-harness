@@ -273,6 +273,9 @@ export function createElectronBuilderConfig(
     // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
+      // Matches the desktop file to package.json desktopName, which Electron reports
+      // as the Wayland app_id / WM_CLASS so docks group the running window with this entry.
+      syncDesktopName: true,
       executableName: 'deepseek-harness',
       executableArgs: [],
       // A standard-size icon set: hicolor's index.theme declares directories only up to 512x512,
@@ -280,9 +283,6 @@ export function createElectronBuilderConfig(
       // icon would fall back to the generic one.
       icon: fileURLToPath(new URL('../resources/icon-linux', import.meta.url)),
       category: 'Development',
-      // Matches the desktop file to package.json desktopName, which Electron reports
-      // as the Wayland app_id / WM_CLASS so docks group the running window with this entry.
-      syncDesktopName: true,
       // The deb keeps `apt install` available beside the AppImage; its desktop
       // entry and /opt layout name the installed binary after executableName.
       target: ['AppImage', 'deb'],

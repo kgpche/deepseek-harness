@@ -42,7 +42,7 @@ it('clamps a resting floating panel\'s position and size into the viewport and b
   expect(floatRule).toContain('height: min(var(--dsh-dockkit-float-height), 100dvh - var(--dsh-dockkit-float-top, 0px));')
 })
 
-describe('macOS and Linux app-region ownership', () => {
+describe('macOS app-region ownership', () => {
   it('subtracts panes, strip-end chrome, floats, and dividers without declaring drag', () => {
     // The strip row's drag is the markup mark's job: a sheet that declares it
     // here would drag the same box twice and hide the row from the ownership gate.
@@ -51,15 +51,13 @@ describe('macOS and Linux app-region ownership', () => {
     const [selector, value] = regionRules[0]!
     expect(value).toBe('no-drag')
     for (const part of ['.pane', '.stripChrome', '.float', '.divider']) {
-      expect(selector, part).toContain(`:global(:where(html:is([data-platform='darwin'], [data-platform='linux']))) ${part}`)
+      expect(selector, part).toContain(`:global(:where(html[data-platform='darwin'])) ${part}`)
     }
   })
 
-  it('scopes the subtraction to the darwin and linux roots', () => {
-    // A floating panel lives beside #root, where ui-web base.css subtracts it, so
-    // the strip's drag must never reach a platform without client-drawn controls.
+  it('scopes the subtraction to the darwin root', () => {
     for (const [selector] of regionRules) {
-      expect(selector).toContain("html:is([data-platform='darwin'], [data-platform='linux'])")
+      expect(selector).toContain("html[data-platform='darwin']")
     }
   })
 })

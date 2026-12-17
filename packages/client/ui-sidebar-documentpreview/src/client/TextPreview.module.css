@@ -405,9 +405,10 @@
   margin-left: auto;
   width: fit-content;
   padding: 4px 6px;
-  border-radius: var(--dsw-radius-r20, 10px);
-  background: var(--dsw-alias-surface-raised, rgba(32, 32, 32, 0.98));
-  box-shadow: var(--dsw-shadow-1, 0 1px 4px rgba(0, 0, 0, 0.25));
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-tooltip-bg);
+  box-shadow: var(--dsw-shadow-lv3);
+  color: var(--dsw-alias-tooltip-label);
 }
 
 .findInput {
@@ -423,18 +424,18 @@
 }
 
 .findInput::placeholder {
-  color: var(--dsw-alias-text-tertiary, rgba(128, 128, 128, 0.9));
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 60%, transparent);
 }
 
 .findCount {
   flex: none;
   font-size: 11px;
-  color: var(--dsw-alias-text-secondary, rgba(160, 160, 160, 0.9));
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 60%, transparent);
   white-space: nowrap;
 }
 
 .findError {
-  color: var(--dsw-alias-danger, rgb(224, 96, 96));
+  color: var(--dsw-alias-state-error-secondary);
 }
 
 .findToggle,
@@ -447,48 +448,41 @@
   height: 20px;
   padding: 0 3px;
   border: none;
-  border-radius: var(--dsw-radius-r10, 6px);
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-alias-text-secondary, rgba(160, 160, 160, 0.9));
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 60%, transparent);
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
 }
 
-.findToggle:hover,
-.findTool:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.18));
+@media (hover: hover) {
+  .findToggle:hover,
+  .findTool:hover {
+    background: color-mix(in srgb, var(--dsw-alias-tooltip-label) 12%, transparent);
+  }
 }
 
 .findToggleOn {
-  background: var(--dsw-alias-interactive-bg-active, rgba(128, 128, 128, 0.32));
-  color: var(--dsw-alias-text-primary, inherit);
+  background: color-mix(in srgb, var(--dsw-alias-tooltip-label) 24%, transparent);
+  color: var(--dsw-alias-tooltip-label);
 }
 
 /*
  * Find marks in the plain body, VSCode-derived like the code body's: other
- * matches translucent orange (theme-independent), the current match a solid
+ * matches translucent amber (theme-independent), the current match a quiet
  * block that flips with the theme, the current line a quiet blue locator.
  */
 .findHit {
-  background: rgb(234 92 0 / 33%);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 33%, transparent);
   border-radius: 2px;
 }
 
 .findHitCurrent,
 .findLine .findHitCurrent {
-  background: #a8ac94;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent);
 }
 
 .findLine {
-  background: rgb(59 130 246 / 8%);
-}
-
-body[data-ds-dark-theme] .findLine {
-  background: rgb(122 170 255 / 10%);
-}
-
-body[data-ds-dark-theme] .findHitCurrent,
-body[data-ds-dark-theme] .findLine .findHitCurrent {
-  background: #515c6a;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
 }

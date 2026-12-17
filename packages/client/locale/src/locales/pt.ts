@@ -6,8 +6,6 @@ export const pt = {
   'ok': 'OK',
   'cancel': 'Cancelar',
   'close': 'Fechar',
-  'window.minimize': 'Minimizar',
-  'window.maximize': 'Maximizar ou restaurar',
   'copy': 'Copiar',
   'copied': 'Copiado',
   'codeBlock.title': 'Bloco de código',

@@ -6,8 +6,6 @@ export const fr = {
   'ok': 'OK',
   'cancel': 'Annuler',
   'close': 'Fermer',
-  'window.minimize': 'Réduire',
-  'window.maximize': 'Agrandir ou restaurer',
   'copy': 'Copier',
   'copied': 'Copié',
   'codeBlock.title': 'Bloc de code',
