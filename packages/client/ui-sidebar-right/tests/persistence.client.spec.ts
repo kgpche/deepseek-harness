@@ -94,7 +94,7 @@ it('pins restored records during adoption before the first render or store mutat
     autoFullscreen: () => false,
     openWithFocus: (_sessionId, open) => { open() },
     closeWithFocus: (_sessionId, _paneId, close) => { close() },
-  })
+  }, () => () => {})
   expect(controller.tabsIn(sessionId)).toEqual([])
   const restored = createSidebarRightStore(seed).create(sessionId)
   const release = adopt(sessionId, restored)
@@ -130,11 +130,11 @@ it('round-trips a preview flag and still restores snapshots written before it ex
   instance.actions.openContent(sessionId, { kind: 'text', contentId: 'dsh-resource://file/session/first/a.txt', title: 'a', preview: true }, (id) => { preview = id })
   expect(instance.getSnapshot().bySession[sessionId]!.layout.tabs[preview]!.preview).toBe(true)
   const saved = values.get(`dsh.sidebar-right.v1.${sessionId}`)!
-  expect(JSON.parse(saved).bySession[sessionId].layout.tabs[preview].preview).toBe(true)
+  expect(saved).toContain('"preview":true')
   // A snapshot from before the flag carries no field and restores as a pinned tab.
-  const legacy = JSON.parse(saved)
-  delete legacy.bySession[sessionId].layout.tabs[preview].preview
-  values.set(`dsh.sidebar-right.v1.${sessionId}`, JSON.stringify(legacy))
+  const legacy = saved.replace(',"preview":true', '')
+  expect(legacy).not.toBe(saved)
+  values.set(`dsh.sidebar-right.v1.${sessionId}`, legacy)
   const restored = createSidebarRightStore(seed).create(sessionId)
   expect(restored.getSnapshot().bySession[sessionId]!.layout.tabs[preview]!.preview).toBeUndefined()
 })

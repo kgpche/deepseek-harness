@@ -1,26 +1,13 @@
 /**
- * The preview's asynchronous half: reading pages into the store.
- *
- * The component never awaits anything. It asks for a page and this face performs
- * the read and writes the outcome through the store's own actions — the
- * Slot-standard `inject` form, so the write set stays the store's. The session
- * the read runs under comes from the file's address, not from the slot's
- * session: the address is the read's whole authority.
- *
- * A tab's pages are one file version walked from the first line. Dropping them
- * — a reload, or a page of a newer version arriving past the first line, which
- * restarts the walk — retires every read still in flight for the tab: a
- * settlement from before the drop writes nothing. Cleanup rides the owner's
- * `signal`, armed once per tab by its first read: the abort forgets the tab's
- * bucket and this bookkeeping, a request is not made for a record that already
- * ended, and a settlement arriving after the record is gone has nothing left to
- * write to. A tab that never read has no bucket to forget.
+ * Reads pages under the file address's Session. Restart from page one on version changes. Reloads and tab
+ * disposal invalidate pending results so stale reads cannot refill a cleared tab.
+ * @see [How it reads](../../README.md#how-it-reads)
  */
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileFindRequest } from '@deepseek-ai/dsh-api-workspace-files/types'
-import type { FindWorkspaceFile, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from './rpc.ts'
+import { locationOf, type FindWorkspaceFile, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
 import type { Resources } from '@deepseek-ai/dsh-client-resources/client'
@@ -55,6 +42,15 @@ export interface TextInjected {
    */
   readonly reloadPages: (tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string) => void
   /**
+   * Run one whole-file find into the store. The run in flight for the tab is
+   * aborted; a settlement for a request the bar has left behind writes nothing.
+   * @param tabId - the tab being drawn.
+   * @param file - the session and workspace path the tab's address names.
+   * @param request - the query and its matching options.
+   * @param signal - the tab record's lifetime.
+   */
+  readonly runFind: (tabId: TabId, file: SessionFile, request: WorkspaceFileFindRequest, signal: AbortSignal) => void
+  /**
    * Read the complete file for a whole-file renderer.
    * @param tabId - owning tab.
    * @param file - the session and workspace path the tab's address names.
@@ -83,15 +79,6 @@ export interface TextInjected {
    * @param reload - discard the previous content revision.
    */
   readonly prepareRenderer: (tabId: TabId, signal: AbortSignal, rendererId: string, observedVersion?: string, reload?: boolean) => void
-  /**
-   * Run one whole-file find into the store. The run in flight for the tab is
-   * aborted; a settlement for a request the bar has left behind writes nothing.
-   * @param tabId - the tab being drawn.
-   * @param file - the session and workspace path the tab's address names.
-   * @param request - the query and its matching options.
-   * @param signal - the tab record's lifetime.
-   */
-  readonly runFind: (tabId: TabId, file: SessionFile, request: WorkspaceFileFindRequest, signal: AbortSignal) => void
 }
 
 /**
@@ -110,9 +97,10 @@ interface TabReads {
 }
 
 /**
- * Bind the preview's face to one paged read and one complete-byte read.
+ * Bind the preview's face to one paged read, one complete-byte read, and one whole-file find.
  * @param read - the bound `workspaceFiles.read` call.
  * @param readAll - complete-byte workspace Remote read.
+ * @param find - the bound `workspaceFiles.find` call.
  * @param resources - shared metadata sources for the document and its dependencies.
  * @returns the Slot `inject` factory: bound actions in, face out. The slot's session id is unused because the address carries its own.
  */
@@ -147,6 +135,7 @@ export function textFace(
       const reads = readsOf(tabId, signal)
       if (reads.mode !== mode || reads.rendererId !== rendererId) {
         reads.controller?.abort()
+        reads.findController?.abort()
         if (rendererId === undefined) delete reads.rendererId
         else reads.rendererId = rendererId
         reads.mode = mode
@@ -161,7 +150,7 @@ export function textFace(
       const reads = modeOf(tabId, signal, 'text-pages')
       const { generation } = reads
       actions.loading(tabId, 'text-pages', observedVersion)
-      void read(file.sessionId, file.path, offset, signal).then((result) => {
+      void read(file.sessionId, locationOf(file), offset, signal).then((result) => {
         if (signal.aborted || reads.generation !== generation) return
         if (!result.ok) {
           actions.failed(tabId, result.error)
@@ -216,6 +205,30 @@ export function textFace(
       if (mode === 'text-pages') loadPage(tabId, file, 1, signal, observedVersion)
       else loadAll(tabId, file, signal, observedVersion)
     }
+    const runFind = (tabId: TabId, file: SessionFile, request: WorkspaceFileFindRequest, signal: AbortSignal): void => {
+      if (signal.aborted) return
+      const reads = readsOf(tabId, signal)
+      if (reads.mode !== 'text-pages') return
+      reads.findController?.abort()
+      const controller = new AbortController()
+      reads.findController = controller
+      const lifetime = AbortSignal.any([signal, controller.signal])
+      actions.findLoading(tabId)
+      void find(file.sessionId, locationOf(file), request, lifetime).then((result) => {
+        if (lifetime.aborted) return
+        if (!result.ok) {
+          actions.findFailed(tabId, request, result.error)
+          return
+        }
+        actions.findSettled(tabId, request, result.value)
+      }, (error: unknown) => {
+        if (lifetime.aborted) return
+        actions.findFailed(tabId, request, Object.assign(
+          new Error(error instanceof Error ? error.message : String(error), { cause: error }),
+          { name: 'RemoteError', isDSHRemoteError: true as const, code: 'gateway/internal' as const, details: {} },
+        ))
+      })
+    }
     return {
       addResource: (tabId, address, signal) => {
         if (!signal.aborted) readsOf(tabId, signal).group.add(address)
@@ -223,7 +236,7 @@ export function textFace(
       setResources: (tabId, addresses, signal) => {
         if (!signal.aborted) readsOf(tabId, signal).group.set(addresses)
       },
-      loadPage, reloadPages: restart, loadAll,
+      loadPage, reloadPages: restart, loadAll, runFind,
       prepareRenderer: (tabId, signal, rendererId, observedVersion, reload = false) => {
         if (signal.aborted) return
         modeOf(tabId, signal, 'renderer', rendererId)
@@ -231,30 +244,6 @@ export function textFace(
         actions.loading(tabId, 'renderer', observedVersion, rendererId)
       },
       reloadAll: (tabId, file, signal, observedVersion) => { restart(tabId, file, signal, observedVersion, 'bytes-complete') },
-      runFind: (tabId, file, request, signal) => {
-        if (signal.aborted) return
-        const reads = readsOf(tabId, signal)
-        if (reads.mode !== 'text-pages') return
-        reads.findController?.abort()
-        const controller = new AbortController()
-        reads.findController = controller
-        const lifetime = AbortSignal.any([signal, controller.signal])
-        actions.findLoading(tabId)
-        void find(file.sessionId, file.path, request, lifetime).then((result) => {
-          if (lifetime.aborted) return
-          if (!result.ok) {
-            actions.findFailed(tabId, request, result.error)
-            return
-          }
-          actions.findSettled(tabId, request, result.value)
-        }, (error: unknown) => {
-          if (lifetime.aborted) return
-          actions.findFailed(tabId, request, Object.assign(
-            new Error(error instanceof Error ? error.message : String(error), { cause: error }),
-            { name: 'RemoteError', isDSHRemoteError: true as const, code: 'gateway/internal' as const, details: {} },
-          ))
-        })
-      },
     }
   }
 }

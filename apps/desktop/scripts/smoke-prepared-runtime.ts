@@ -17,7 +17,7 @@ import { verifyRuntimeArchive } from './verify-runtime-archive.ts'
  * @param node Target Electron executable.
  * @param resourcesRuntime External runtime directory beside the archive.
  * @param descriptor Runtime descriptor already verified against the selected target, which may differ from the build host.
- * @returns Resolves after archive integrity, payload checks, Host startup, Office conversion and teardown.
+ * @returns Resolves after archive verification and runtime checks. Windows cross-builds defer execution to the target host.
  */
 export async function smokePreparedRuntime(
   root: string, node: string, resourcesRuntime: string, descriptor: DesktopRuntimeDescriptor,
@@ -32,6 +32,10 @@ export async function smokePreparedRuntime(
     // Linux host, so it stops at archive integrity; the unsigned app's first
     // launch on macOS is its acceptance check.
     if (process.env.DSH_DESKTOP_MAC_CROSS === '1') return
+    if (process.platform === 'win32' && descriptor.platform === 'win32' && descriptor.arch !== process.arch) {
+      console.log('desktop runtime: Windows execution deferred to the ' + descriptor.arch + ' host')
+      return
+    }
     const { stdout } = await promisify(execFile)(node, [
       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
     ], { timeout: 120_000, windowsHide: true,

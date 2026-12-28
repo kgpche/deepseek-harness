@@ -21,6 +21,11 @@ describe('hostFileOf', () => {
     expect(hostFileOf(sessionFileAddress(SESSION, path))).toEqual({ sessionId: SESSION, path })
   })
 
+  it('reads hostId out of a remote session file address', () => {
+    expect(hostFileOf(sessionFileAddress(SESSION, '/srv/app/README.md', 'dev-01')))
+      .toEqual({ sessionId: SESSION, hostId: 'dev-01', path: '/srv/app/README.md' })
+  })
+
   it('throws for an address that is not a Session file address', () => {
     for (const address of [
       'dsh-resource://file/absolute/etc/hosts', 'dsh-resource://file/absolute/C:/w/a.md',
@@ -32,24 +37,28 @@ describe('hostFileOf', () => {
 })
 
 describe('createReadPage', () => {
-  it('binds the paged read to the Remote with the offset as the only range', async () => {
+  it('binds the paged read to the Remote with SessionId, location, and offset as the only range', async () => {
     const read = vi.fn<WorkspaceFilesReadRemote['workspaceFiles']['read']>(() => Promise.resolve(page(4, ['d'], true)))
     const signal = new AbortController().signal
     const readPage: ReadWorkspaceFilePage = createReadPage({ workspaceFiles: { read, find: vi.fn() } })
-    await expect(readPage(SESSION, PATH, 4, signal)).resolves.toEqual(page(4, ['d'], true))
-    expect(read).toHaveBeenCalledWith(SESSION, PATH, { offset: 4 }, signal)
+    await expect(readPage(SESSION, { path: PATH }, 4, signal)).resolves.toEqual(page(4, ['d'], true))
+    expect(read).toHaveBeenCalledWith(SESSION, { path: PATH }, { offset: 4 }, signal)
+    await expect(readPage(SESSION, { hostId: 'dev-01', path: PATH }, 4, signal)).resolves.toEqual(page(4, ['d'], true))
+    expect(read).toHaveBeenLastCalledWith(SESSION, { hostId: 'dev-01', path: PATH }, { offset: 4 }, signal)
   })
 })
 
 describe('createFind', () => {
-  it('binds the whole-file find to the Remote untouched', async () => {
+  it('binds the whole-file find to the Remote with the location untouched', async () => {
     const found: WorkspaceFileFind = {
       absolutePath: PATH, version: 'v1', matches: [{ lineNumber: 2, start: 0, end: 2, line: 'hi there' }], truncated: false,
     }
     const find = vi.fn<WorkspaceFilesReadRemote['workspaceFiles']['find']>(() => Promise.resolve({ ok: true, value: found }))
     const signal = new AbortController().signal
     const run: FindWorkspaceFile = createFind({ workspaceFiles: { read: vi.fn(), find } })
-    await expect(run(SESSION, PATH, { query: 'hi' }, signal)).resolves.toEqual({ ok: true, value: found })
-    expect(find).toHaveBeenCalledWith(SESSION, PATH, { query: 'hi' }, signal)
+    await expect(run(SESSION, { path: PATH }, { query: 'hi' }, signal)).resolves.toEqual({ ok: true, value: found })
+    expect(find).toHaveBeenCalledWith(SESSION, { path: PATH }, { query: 'hi' }, signal)
+    await expect(run(SESSION, { hostId: 'dev-01', path: PATH }, { query: 'hi', regex: true }, signal)).resolves.toEqual({ ok: true, value: found })
+    expect(find).toHaveBeenLastCalledWith(SESSION, { hostId: 'dev-01', path: PATH }, { query: 'hi', regex: true }, signal)
   })
 })

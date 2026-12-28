@@ -47,7 +47,9 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
   // Node carries the same major the smoke asserts against (primary-runtime
   // lock), so the locked version stands in for Electron's.
   if (platform !== process.platform) return crossBuildNodeVersion()
-  return execFileSync(executable, ['-p', 'process.versions.node'], {
+  // A Windows host may not run the target CPU. The workspace Electron is the same release and embeds the same Node.
+  const probe = platform === 'win32' ? require('electron') as string : executable
+  return execFileSync(probe, ['-p', 'process.versions.node'], {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   }).trim()
 }

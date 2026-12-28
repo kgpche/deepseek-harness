@@ -1,19 +1,10 @@
 /**
- * Intent planning: each interaction, as a pure function from the current state to
- * the operations that carry it out.
- *
- * Planners mint the ids their operations create and enforce the interaction
- * limits, but they hold no state and apply nothing. That split is what lets the
- * same intent vocabulary serve two embeddings — a `DockController` that keeps the
- * state itself, and a host store that keeps it and only needs the operations —
- * without either one reimplementing `openContent`'s identity lookup, `dropTab`'s
- * region resolution, or the floating cascade.
- *
- * A planner returning no operations means the intent changes nothing; the caller
- * records nothing and notifies nobody.
+ * Plans layout operations without applying them so both controller and external store can use the same
+ * rules. Mint IDs in the plan and return no operations for unchanged intent.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type {
-  DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, PaneNode, SplitId, TabId, TabRecord,
+  DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, PaneNode, SplitId, TabId, TabOpenMode, TabRecord,
 } from '../contract/types.ts'
 import { canSplit, clampSizes, FLOAT_DEFAULT_SIZE, zoneSplit } from './constraints.ts'
 import type { TabFactory } from './initial.ts'
@@ -47,10 +38,12 @@ export interface OpenContentInput {
   /** Strip slot in the target pane; defaults to its end. */
   readonly index?: number
   /**
-   * Whether a tab already showing this (kind, contentId) is focused instead of
+   * Whether a tab already showing this (kind, contentId) is reused instead of
    * a second one being opened. Defaults to `true`.
    */
   readonly revealIfOpened?: boolean
+  /** Defaults to foreground. Both background modes preserve the selected pane and tab. */
+  readonly openMode?: TabOpenMode
   /**
    * Open as the target pane's reusable preview slot: when the pane already holds
    * a preview tab, its content is replaced in place instead of adding a chip.
@@ -62,7 +55,7 @@ export interface OpenContentInput {
 /** An intent that both acts and names the tab it settled on. */
 export interface PlannedTab {
   readonly ops: readonly LayoutOp[]
-  /** The tab the intent focused or created. */
+  /** The tab the intent reused or created. */
   readonly tabId: TabId
 }
 
@@ -202,23 +195,24 @@ export function planAddTab(
 }
 
 /**
- * Open content, focus the tab already showing it, or reuse the pane's preview slot.
+ * Open or reuse a tab, selecting it only for a foreground open; a preview open reuses the target pane's preview slot.
  * @param state - current layout.
  * @param mint - id source for a newly opened tab.
  * @param input - identity, copy, and optional placement.
  * @returns the operations plus the tab they settle on.
  */
 export function planOpenContent(state: LayoutState, mint: Mint, input: OpenContentInput): PlannedTab {
+  const { openMode = 'foreground' } = input
   const existing = input.revealIfOpened === false
     ? undefined
     : findContentTab(state, input.contentId, input.kind)
   if (existing !== undefined) {
     // VSCode's rule: a pinned open of content that sits in the preview slot
     // keeps it, instead of only focusing what would stay a preview.
-    if (input.preview === false && state.tabs[existing]?.preview === true) {
-      return { ops: [{ type: 'focusTab', tabId: existing }, { type: 'setTabPreview', tabId: existing, preview: false }], tabId: existing }
-    }
-    return { ops: [{ type: 'focusTab', tabId: existing }], tabId: existing }
+    const pin: readonly LayoutOp[] = input.preview === false && state.tabs[existing]?.preview === true
+      ? [{ type: 'setTabPreview', tabId: existing, preview: false }]
+      : NOTHING
+    return { ops: openMode === 'foreground' ? [{ type: 'focusTab', tabId: existing }, ...pin] : pin, tabId: existing }
   }
   const paneId = input.paneId ?? activeDockPaneId(state)
   if (input.preview === true) {
@@ -229,7 +223,7 @@ export function planOpenContent(state: LayoutState, mint: Mint, input: OpenConte
       return {
         ops: [
           { type: 'retabTab', tabId: slot, next: { id: slot, kind: input.kind, contentId: input.contentId, title: input.title, preview: true } },
-          { type: 'focusTab', tabId: slot },
+          ...openMode === 'foreground' ? [{ type: 'focusTab' as const, tabId: slot }] : [],
         ],
         tabId: slot,
       }
@@ -243,7 +237,7 @@ export function planOpenContent(state: LayoutState, mint: Mint, input: OpenConte
     ...(input.preview === true ? { preview: true } : {}),
   }
   return {
-    ops: [{ type: 'openTab', paneId, tab, index: input.index ?? getPane(state, paneId).tabs.length }],
+    ops: [{ type: openMode === 'foreground' ? 'openTab' : 'insertTab', paneId, tab, index: input.index ?? getPane(state, paneId).tabs.length }],
     tabId: tab.id,
   }
 }

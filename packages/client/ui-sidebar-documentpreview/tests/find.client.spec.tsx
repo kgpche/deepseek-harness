@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The find bar over the text body: the command opens it in the focused body,
- * typing runs debounced, settled matches mark the plain body and land the
- * current one — loading pages until it is held — and stepping wraps.
+ * The find bar over the text body: the toolbar control opens it, typing runs
+ * debounced, settled matches mark the plain body and land the current one —
+ * loading pages until it is held — and stepping wraps. A body with its own
+ * find keeps the control and the bar out.
  *
  * jsdom lays nothing out, so a line's `offsetTop` is its number times one line
  * height (the same geometry stub the navigation spec uses), letting the landing
@@ -16,6 +17,7 @@ import type { WorkspaceFileFind } from '@deepseek-ai/dsh-api-workspace-files/typ
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import type { DocumentBodyOwner, DocumentScrollNavigation } from '../src/client/document/contract.ts'
+import { textBodyDefinition } from '../src/client/text/index.ts'
 import { documentSlots, harness, page, PATH, settle, TAB_ID } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
@@ -66,33 +68,41 @@ function VirtualBody({ scrollportRef, navigation }: VirtualBodyProps): ReactNode
 const virtualSlots = (navigation: DocumentScrollNavigation): TextPreviewProps['renderSlot'] =>
   documentSlots((_key: unknown, owner: unknown) => createElement(VirtualBody, { ...owner as object, navigation } as VirtualBodyProps))
 
-/** Render one body with its first page and focus it, so the command answers here. */
+/** Click the toolbar's find control and return the bar's input. */
+const clickFind = (container: HTMLElement): HTMLInputElement => {
+  act(() => { fireEvent.click(container.querySelector('[data-textpreview-tool="find"]')!) })
+  return container.querySelector('[data-textpreview-find-input]') as HTMLInputElement
+}
+
+/** Render one body with its first page. */
 async function mounted() {
   const h = harness({ 1: page(1, ['alpha here', 'no match', 'alpha again'], false) })
   const view = render(<TextPreview {...h.props()} />)
   await settle()
-  const body = view.container.querySelector('[data-textpreview-body]') as HTMLElement
-  // jsdom only focuses programmatically-focusable elements.
-  body.setAttribute('tabindex', '-1')
-  body.focus()
-  const open = (): HTMLInputElement => {
-    act(() => { h.findRequest.set(h.findRequest.getSnapshot() + 1) })
-    return view.container.querySelector('[data-textpreview-find-input]') as HTMLInputElement
-  }
-  return { h, view, open }
+  return { h, view, open: () => clickFind(view.container) }
 }
 
 describe('the find bar', () => {
   it('opens from the toolbar search control without body focus', async () => {
     const { view } = await mounted()
-    // No focus anywhere in the body: the button is the shortcut-independent way in.
+    // No focus anywhere in the body: the control is the only way in.
     await act(async () => { fireEvent.click(view.container.querySelector('[data-textpreview-tool="find"]')!) })
     const input = view.container.querySelector('[data-textpreview-find-input]') as HTMLInputElement
     expect(input).not.toBeNull()
     expect(document.activeElement).toBe(input)
   })
 
-  it('opens on the command request in the body holding focus and closes on Escape', async () => {
+  it('keeps the control and the bar out of a body that brings its own find', async () => {
+    const h = harness({ 1: page(1, ['alpha here'], false) })
+    const own = { ...textBodyDefinition(() => 'own'), id: 'own-find', ownFind: true }
+    const view = render(<TextPreview {...h.props()} useDocumentPreviews={select => select([own])} />)
+    await settle()
+    act(() => { h.instance.actions.findOpened(TAB_ID) })
+    expect(view.container.querySelector('[data-textpreview-tool="find"]')).toBeNull()
+    expect(view.container.querySelector('[data-textpreview-find-bar]')).toBeNull()
+  })
+
+  it('closes on Escape', async () => {
     const { view, open } = await mounted()
     const input = open()
     expect(input).not.toBeNull()
@@ -107,7 +117,7 @@ describe('the find bar', () => {
     await act(async () => { fireEvent.change(input, { target: { value: 'alpha' } }) })
     expect(h.find).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
-    expect(h.find).toHaveBeenCalledWith(expect.anything(), PATH, { query: 'alpha' }, expect.anything())
+    expect(h.find).toHaveBeenCalledWith(expect.anything(), { path: PATH }, { query: 'alpha' }, expect.anything())
     h.find.mockReturnValue(Promise.resolve(found([{ lineNumber: 1, start: 0, end: 5 }, { lineNumber: 3, start: 0, end: 5 }])))
     await act(async () => { fireEvent.change(input, { target: { value: 'alphas' } }) })
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
@@ -139,11 +149,7 @@ describe('the find bar', () => {
     const h = harness({ 1: page(1, ['first page'], false), 2: page(2, ['second page'], true) })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
-    const body = view.container.querySelector('[data-textpreview-body]') as HTMLElement
-    body.setAttribute('tabindex', '-1')
-    body.focus()
-    act(() => { h.findRequest.set(1) })
-    const input = view.container.querySelector('[data-textpreview-find-input]') as HTMLInputElement
+    const input = clickFind(view.container)
     h.find.mockReturnValue(Promise.resolve(found([{ lineNumber: 2, start: 0, end: 3 }])))
     await act(async () => { fireEvent.change(input, { target: { value: 'hit' } }) })
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
@@ -200,6 +206,6 @@ describe('the find bar', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
     await settle()
     await act(async () => { fireEvent.click(view.container.querySelector('[data-textpreview-find-case]')!) })
-    expect(h.find).toHaveBeenLastCalledWith(expect.anything(), PATH, { query: 'alp', caseSensitive: true }, expect.anything())
+    expect(h.find).toHaveBeenLastCalledWith(expect.anything(), { path: PATH }, { query: 'alp', caseSensitive: true }, expect.anything())
   })
 })

@@ -1,19 +1,11 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
- * Browser half: register `text` as a right-Sidebar tab type.
- *
- * The type reaches the Sidebar through its public path only: the definition into
- * `ctx.sidebarRightTabs`, the body into the keyed `sidebar.right.pane.tab`
- * seat, and the chip title into `sidebar.right.pane.tab.title`, both under the
- * definition's `id`. Nothing here reaches into the Sidebar's store, its
- * panes, or its sequence. The file's metadata comes from the standard
- * `useResource`, served by the `file` provider; the content is this type's own
- * business, read through its face. Every import from another
- * client plugin is a type.
+ * Registers the text tab body and title under the same definition ID. The file resource supplies
+ * metadata while the preview owns page reads.
+ * @see [What it registers](../../README.md#what-it-registers)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -29,9 +21,8 @@ import { TextTitle } from './TextTitle.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
-import { createFind, createReadPage } from './rpc.ts'
+import { createFind, createReadPage, locationOf } from './rpc.ts'
 import { createTextStore } from './store.ts'
-import { createFindRequest, requestFind } from './shortcuts.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
 import { documentTabInfoFactory } from './document/contract.ts'
@@ -41,7 +32,6 @@ import { apply as registerHtml } from './html/index.ts'
 import { apply as registerImage } from './image/index.ts'
 import { apply as registerPdf } from './pdf/index.ts'
 import { apply as registerCode } from './code/index.ts'
-import { apply as registerSource } from './source/index.ts'
 import { apply as registerOffice } from './office/index.ts'
 import { apply as registerExcel } from './excel/index.ts'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
@@ -55,7 +45,6 @@ export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
 export type { TextInjected } from './face.ts'
 export type { ReadDocumentBytes, DocumentFileBytes, FindWorkspaceFile, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
-export type { FindRequest } from './shortcuts.ts'
 export type { FindState, TextPage, TextState, TextStore, TextTabState } from './store.ts'
 export type { DocumentContent, DocumentFindMarks, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
@@ -91,9 +80,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /**
  * Required browser services: the tab registry, the slot registry, copy, and the
- * workspace Remote for bytes and paged text reads.
+ * workspace Remote for bytes, paged text reads, and whole-file finds.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'shortcuts', 'fileDrag']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag']
 
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
@@ -108,10 +97,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
   const store = createTextStore()
-  const findRequest = createFindRequest()
   const face = textFace(
     createReadPage(ctx.remote),
-    (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal),
+    (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
     createFind(ctx.remote),
     ctx.resources,
   )
@@ -133,32 +121,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       inject: (sessionId, actions): TextPreviewInjected => ({
         ...face(sessionId, actions),
         hooks,
-        findRequest,
       }),
     },
     TextPreview,
   )), 'ui-sidebar-documentpreview: text body')
-  // Desktop owns primary+KeyF outright; web forbids a bare Ctrl/Cmd+F default
-  // (the browser's find bar), so web:macos and web:windows take primary+alt,
-  // the admissible pair session.fork's web default leaves free. web:linux
-  // admits none of those, so it takes the admissible primary+shift+Period.
-  const tFind = ctx.locale.bind(NS)
-  ctx.effect(() => ctx.shortcuts.register({
-    id: 'document.find' as ShortcutCommandId,
-    label: () => tFind('find.command'),
-    aliases: ['find in file'],
-    defaults: {
-      'desktop:macos': { code: 'KeyF', modifiers: ['primary'] },
-      'desktop:windows': { code: 'KeyF', modifiers: ['primary'] },
-      'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
-      'web:macos': { code: 'KeyF', modifiers: ['primary', 'alt'] },
-      'web:windows': { code: 'KeyF', modifiers: ['primary', 'alt'] },
-      'web:linux': { code: 'Period', modifiers: ['primary', 'shift'] },
-    },
-    regions: ['page', 'editable'],
-    modals: [],
-    resolve: () => ({ status: 'handled', run: () => { requestFind(findRequest) } }),
-  }), 'ui-sidebar-documentpreview: document.find')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register(
     { name: 'sidebar.right.pane.tab.title', key: TEXTPREVIEW_ID },
     TextTitle,
@@ -171,7 +137,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerOffice(ctx, config.office.get() ?? OFFICE_DEFAULTS)
   registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
   registerCode(ctx)
-  registerSource(ctx, config.newFilePreview)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
   const t = ctx.locale.bind('documentMarkdown')
   ctx.effect(() => ctx.sidebarRightTabs.register({

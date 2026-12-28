@@ -48,7 +48,7 @@ export function TextBody({ content, find, useTabInfo }: DocumentPreviewProps): R
           key={page.offset}
           className={css.page}
           data-textpreview-page={page.offset}
-          style={{ counterReset: `textpreview-line ${page.offset - 1}` } as CSSProperties}
+          style={{ counterReset: `textpreview-line ${page.offset - 1}` }}
         >
           {linesOf(page).map((text, index) => {
             const number = page.offset + index

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import clsx from 'clsx'
 import { writeClipboard } from '../clipboard.ts'
@@ -12,6 +12,7 @@ import {
 } from './highlight.ts'
 import type { HighlightSpan, StreamingHighlightFrame } from './highlight.ts'
 import { useViewportHighlighting } from './useViewportHighlighting.ts'
+import { useFenceSource, useMarkdownNodeRef, type MarkdownNodeMeta } from './range-to-markdown.ts'
 import css from './CodeBlock.module.css'
 
 export interface CodeBlockProps {
@@ -51,13 +52,6 @@ export interface CodeBlockProps {
   toolbarLabels?: CodeToolbarLabels | undefined
   /** With toolbarLabels, use the owner's wrapping preference and omit the toolbar's local wrap action. */
   wrap?: boolean | undefined
-  /**
-   * Data attributes for specific lines (find marks and the like), keyed without
-   * the `data-` prefix and applied to every arm's `span.line`. Applied after
-   * commit over the rendered tree, so shiki's injected HTML carries them too;
-   * a line the callback omits keeps whatever the caller last set for others.
-   */
-  lineData?: ((line: number) => Record<string, string> | undefined) | undefined
 }
 
 /**
@@ -136,14 +130,25 @@ function CodeBanner({ lang, copied, copyLabel, copiedLabel, onCopy }: {
 }
 
 export function CodeBlock({
-  code, lang, diff, streaming, className, contentRef, lineNumbers = false, showHeader = true,
-  copyLabel, copiedLabel, toolbarLabels, wrap, lineData,
+  code, lang, diff, streaming, className, contentRef, lineNumbers = false, showHeader = true, copyLabel, copiedLabel, toolbarLabels, wrap,
 }: CodeBlockProps) {
   const trimmed = code.endsWith('\n') ? code.slice(0, -1) : code
   const diffRows = useMemo(() => ((diff ?? isDiffFenceLanguage(lang)) ? parseDiffFence(trimmed) : undefined),
     [trimmed, lang, diff])
   const sourceLines = lineNumbers ? trimmed.split('\n') : undefined
-  const rootRef = useRef<HTMLDivElement>(null)
+  const fenceSource = useFenceSource()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const fenceMeta = useMemo((): MarkdownNodeMeta => ({
+    kind: 'fence',
+    lang: fenceSource === null ? lang : fenceSource.lang,
+    meta: fenceSource?.meta,
+    code: fenceSource === null ? trimmed : fenceSource.code,
+  }), [fenceSource, lang, trimmed])
+  const registerRoot = useMarkdownNodeRef(fenceMeta)
+  const setRootElement = useCallback((element: HTMLDivElement | null) => {
+    rootRef.current = element
+    registerRoot(element)
+  }, [registerRoot])
   // Diff rows join the same viewport gate as grammar-highlighted fences, so an
   // off-screen fence paints its row colors without tokenizing the body.
   const highlighting = useViewportHighlighting(rootRef, diffRows === undefined ? lang : 'diff')
@@ -271,33 +276,8 @@ export function CodeBlock({
           <div dangerouslySetInnerHTML={{ __html: html }} />
         )
 
-  // Per-line data attributes, applied after commit over whatever arm rendered:
-  // only this component knows that all three arms keep one `span.line` per
-  // source line. Idempotent; a key a line no longer receives is removed from
-  // that line even while other lines keep it.
-  const appliedLineDataRef = useRef<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    const root = rootRef.current
-    if (root === null) return
-    const lines = root.querySelectorAll<HTMLElement>('span.line')
-    if (lines.length === 0) return
-    const applied = new Set<string>()
-    lines.forEach((line, index) => {
-      const data = lineData?.(index + 1) ?? {}
-      const keys = new Set(Object.keys(data))
-      for (const key of appliedLineDataRef.current) {
-        if (!keys.has(key)) line.removeAttribute(`data-${key}`)
-      }
-      for (const [key, value] of Object.entries(data)) {
-        line.setAttribute(`data-${key}`, value)
-        applied.add(key)
-      }
-    })
-    appliedLineDataRef.current = applied
-  }, [body, html, lineData])
-
   return (
-    <div ref={rootRef} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}
+    <div ref={setRootElement} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}
       data-line-numbers={lineNumbers || undefined}
       data-code-wrap={toolbarLabels === undefined ? undefined : wrapped}
       style={sourceLines === undefined ? undefined : {

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-rc.1/find-in-file-command/guide.md
+/:
+  en: 54f76e4228139cc2
+  zh: 9118d592357d42f4
+/document-find-is-removed-find-in-file-belongs-to-the-code-viewer:
+  en: 053c57689497f3ab
+  zh: 945a363c042fa993
+/document-find-is-removed-find-in-file-belongs-to-the-code-viewer/change:
+  en: 7dac8652b2e72181
+  zh: 881f091264025fe4
+/document-find-is-removed-find-in-file-belongs-to-the-code-viewer/migration:
+  en: d1bf1d2b7271a6d6
+  zh: 60a5f59e345a4e02

@@ -30,6 +30,11 @@ export interface DocumentPreviewDefinition {
    * without it, a navigation to a line is answered without moving the body.
    */
   readonly sourceLines?: boolean
+  /**
+   * Whether a `text-pages` body brings its own find; the preview's plain-text
+   * find bar and its toolbar control stay hidden under that body.
+   */
+  readonly ownFind?: boolean
 }
 
 /**

@@ -1,24 +1,10 @@
 /**
- * The text preview's body: a file's content, or the reason it is not showing.
- *
- * Two sources meet here. The standard `useResource` hook gives the file's
- * metadata — its version — and this type's
- * own store holds the content it read through its face. Metadata changes reload
- * the current preview while automatic refresh is enabled. A failed metadata frame — the file gone, its
- * workspace unknown — takes the same bar's place over the pages already loaded,
- * with the same reload. The type's controls, viewer choice, wrap and reload, sit at the end of
- * the path row; the Sidebar's strip carries none of them.
- *
- * A file address that names a directory is not a file at all: the tab hands
- * its place to the file browser, which shows that folder's contents.
- *
- * Every state renders inside `PreviewFrame`, which places the workspace
- * navigator and its header toggle from the files Factories, in docked and
- * floating panes. Both render empty when unregistered and stay mounted across
- * loading states. A document layer handling Escape calls `preventDefault()` to
- * keep the navigator from also closing.
+ * Renders stored pages against live file metadata. Keep loaded content on metadata failure and hand
+ * directories to the file browser. A document handling Escape must prevent the default so the navigator
+ * stays open.
+ * @see [How it reads](../../README.md#how-it-reads)
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -27,16 +13,16 @@ import {
   FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconRefreshOutlineRegular, IconSearchOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 // The `files` page type's parameters travel with an open of that kind.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
 import { revealableDirectory } from './directory-handoff.ts'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
-import { FindBar } from './FindBar.tsx'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import { FindBar } from './FindBar.tsx'
 import { hostFileOf } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent, DocumentFindMarks, DocumentScrollNavigation } from './document/contract.ts'
@@ -58,8 +44,6 @@ export interface TextPreviewInjected extends TextInjected {
     /** Whether the `files` page type is registered to show a directory, bound to `useDirectoryPreviews`. */
     readonly directoryPreviews: ObservableSnapshot<boolean>
   }
-  /** The find command's open request, consumed only by the body holding focus. */
-  readonly findRequest: ObservableSnapshot<number>
 }
 
 /** The body's composed props: the tab, its navigation, the shared store and face, and copy. */
@@ -81,8 +65,8 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, runFind, useDocumentPreviews, findRequest, renderSlot, renderFactorySlot, t,
-  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSessions,
+  loadAll, reloadAll, prepareRenderer, runFind, useDocumentPreviews, renderSlot, renderFactorySlot, t,
+  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
@@ -116,13 +100,15 @@ export function TextPreview({
   }, [set, selected?.id])
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const [scrollport, setScrollport] = useState<HTMLElement | null>(null)
+  const [scrollportRevision, setScrollportRevision] = useState(0)
   const navigationRef = useRef<DocumentScrollNavigation | undefined>(undefined)
   const storedScrollTopRef = useRef(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
-  // Contributions that hand the file to the Host wait for its Host path.
-  const fileOwner = absolutePath === undefined ? undefined : { absolutePath }
+  // Contributions that hand the file to the Host wait for its Host path and carry its explicit hostId.
+  const hostField = file.hostId === undefined ? {} : { hostId: file.hostId }
+  const fileOwner = absolutePath === undefined ? undefined : { absolutePath, ...hostField }
   // Every tab of this type is a `file` resource address, so its params are the
   // `file` type's; the union is narrowed on the one field read, not validated.
   const line = navigation.params !== undefined && 'line' in navigation.params ? navigation.params.line : undefined
@@ -139,6 +125,7 @@ export function TextPreview({
   const bindScrollport = useCallback((scrollport: HTMLElement | null, owned?: DocumentScrollNavigation): void => {
     const next = scrollport ?? bodyRef.current
     setScrollport(next)
+    setScrollportRevision(revision => revision + 1)
     navigationRef.current = owned
     if (owned !== undefined) owned.restoreScroll(storedScrollTopRef.current)
     else if (next !== null) next.scrollTop = storedScrollTopRef.current
@@ -209,22 +196,8 @@ export function TextPreview({
     if (navigationRef.current === undefined) actions.scrolled(tab.id, body.scrollTop)
   }, [
     navigation.revision, line, loadedThrough, current?.eof, current?.loading, current?.failure, started,
-    selected?.id, mode, file, canRead, meta.value?.version, scrollport,
+    selected?.id, mode, file, canRead, meta.value?.version, scrollport, scrollportRevision,
   ])
-
-  // The find command opens the bar in the body that holds focus: every mounted
-  // text tab sees the request, and only the focused one answers.
-  const findRequested = useSyncExternalStore(
-    listener => findRequest.subscribe(listener),
-    () => findRequest.getSnapshot(),
-  )
-  useEffect(() => {
-    if (findRequested === 0) return
-    const body = bodyRef.current
-    if (body === null || !body.contains(document.activeElement)) return
-    actions.findOpened(tab.id)
-    setFindFocus(findRequested)
-  }, [findRequested, actions, tab.id])
 
   // Land the find bar's current match exactly like a line navigation: a match
   // beyond the loaded pages loads the next page until covered or the file
@@ -255,6 +228,7 @@ export function TextPreview({
   }, [
     findMatch?.lineNumber, find?.index, find?.landed, find, loadedThrough, current?.eof, current?.loading,
     current?.failure, mode, canRead, file, tab.id, loadPage, signal, meta.value?.version, actions, scrollport,
+    scrollportRevision,
   ])
 
   const rendererReload = useCallback((): void => {
@@ -284,9 +258,10 @@ export function TextPreview({
   // lies outside the tree, is the tree's root itself, or carries a `..`
   // segment) — keeps this tab and the failure that says what could not be read.
   const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const host = useProjection('workingDirectoryHost') ?? undefined
+  const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
   const browsable = useDirectoryPreviews(registered => registered)
-  const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
+  const handOver = directory && browsable && revealableDirectory(file, sessionId, host?.cwd ?? cwd, host?.id)
   useEffect(() => {
     if (!handOver) return
     tab.actions.openTab('files', { params: { path: file.path }, replaceTab: true })
@@ -314,14 +289,25 @@ export function TextPreview({
 
   const frame = {
     path: displayPath,
-    pathTrigger: getTriggerProps({ kind: 'file', value: { sessionId, path: displayPath, paneId: panel.id, ...(line === undefined ? {} : { line }) } }),
+    pathTrigger: getTriggerProps({
+      kind: 'file',
+      value: {
+        sessionId: file.sessionId,
+        path: displayPath,
+        paneId: panel.id,
+        ...hostField,
+        ...(line === undefined ? {} : { line }),
+      },
+    }),
     useTabInfo,
     renderFactorySlot,
   }
   const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
   // Marks the selected body can draw while the bar holds settled matches;
-  // bodies that cannot mark (images, PDFs) simply ignore them.
-  const findOpen = mode === 'text-pages' && state?.findOpen === true
+  // bodies that cannot mark (images, PDFs) simply ignore them. A body with its
+  // own find keeps the bar out.
+  const findAvailable = mode === 'text-pages' && selected?.ownFind !== true
+  const findOpen = findAvailable && state?.findOpen === true
   const findMarks = useMemo<DocumentFindMarks | undefined>(() => {
     if (!findOpen || find === undefined || find.matches.length === 0) return undefined
     const spansByLine = new Map<number, { start: number; end: number }[]>()
@@ -493,9 +479,9 @@ export function TextPreview({
               </button>
             </Tooltip>
           </span>
-          {mode === 'text-pages' && (
-            // The find bar's one visible affordance: the shortcut needs focus in
-            // the body and a non-browser binding, so the toolbar names it too.
+          {findAvailable && (
+            // The find bar's only entry: `primary+KeyF` is reserved application-wide by the code
+            // viewer's Find in file, so plain-text pages open their bar from this control.
             <Tooltip label={t('find.command')} side="bottom" delayMs={500}>
               <button
                 type="button"
@@ -550,6 +536,9 @@ export function TextPreview({
             && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) loadNext()
         }}
       >
+        {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
+          <LoadingIndicator label={t('loading')} />
+        )}
         {findOpen && find !== undefined && (
           <FindBar
             find={find}
@@ -561,9 +550,6 @@ export function TextPreview({
             onClose={closeFind}
             t={t}
           />
-        )}
-        {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
-          <LoadingIndicator label={t('loading')} />
         )}
         {content !== undefined && renderSlot('sidebar.right.tab.document', {
           resourceAddress: tab.contentId, content, wrap: state.wrap, scrollportRef: bindScrollport,
