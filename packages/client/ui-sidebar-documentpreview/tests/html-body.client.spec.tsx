@@ -12,7 +12,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { DocumentBodyOwner } from '../src/client/document/contract.ts'
 import { textFace } from '../src/client/face.ts'
-import type { FindWorkspaceFile } from '../src/client/rpc.ts'
 import { HtmlBody } from '../src/client/html/HtmlBody.tsx'
 import type { HtmlBodyProps } from '../src/client/html/HtmlBody.tsx'
 import { htmlBodyDefinition } from '../src/client/html/index.ts'
@@ -60,7 +59,7 @@ function props(text = '<p>hello</p>'): HtmlBodyProps {
   } as HtmlBodyProps
 }
 
-const utf8 = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text)
+const utf8 = (text: string): Blob => new Blob([text])
 
 describe('HtmlBody', () => {
   it.each(['css', 'js'] as const)('reloads the HTML when only its %s resource changes', async (extension) => {
@@ -84,7 +83,7 @@ describe('HtmlBody', () => {
       source: address => address === ADDRESS ? root : dependencySource,
       register: () => () => {}, pin: () => {},
     }
-    const face = textFace(h.read, h.bytes, vi.fn<FindWorkspaceFile>(), resources)(SESSION, h.instance.actions)
+    const face = textFace(h.read, h.bytes, resources)(SESSION, h.instance.actions)
     const data = utf8(extension === 'css'
       ? '<link rel="stylesheet" href="./asset.css"><p>HTML content</p>'
       : '<p>HTML content</p><script src="./asset.js"></script>')
@@ -122,7 +121,7 @@ describe('HtmlBody', () => {
     expect(h.read).not.toHaveBeenCalled()
     interactive = false
     view.rerender(preview())
-    const staticFrame = screen.getByTitle(en.frame)
+    const staticFrame = await screen.findByTitle(en.frame)
     expect(staticFrame.getAttribute('sandbox')).toBe('')
     expect(release).toHaveBeenCalledOnce()
     act(() => { dependency.set(metadata('asset-v3')) })
@@ -135,11 +134,27 @@ describe('HtmlBody', () => {
     view.unmount()
   })
 
+  it.each(['resolve', 'reject'] as const)('ignores a retired static HTML read after replacement (%s)', async (outcome) => {
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const stale = new Blob(['old'])
+    vi.spyOn(stale, 'arrayBuffer').mockReturnValue(pending.promise)
+    const basic = { ...props('<p>current</p>'), useInteractivePreview: ((select: (enabled: boolean) => unknown) => select(false)) as HtmlBodyProps['useInteractivePreview'] }
+    const view = render(<HtmlBody {...basic} content={{ kind: 'bytes', data: stale }} />)
+    view.rerender(<HtmlBody {...basic} />)
+    const current = await screen.findByTitle(en.frame)
+    expect(current.getAttribute('srcdoc')).toContain('current')
+    await act(async () => {
+      if (outcome === 'resolve') pending.resolve(new TextEncoder().encode('old').buffer)
+      else pending.reject(new Error('read failed'))
+    })
+    expect(screen.getByTitle(en.frame)).toBe(current)
+  })
+
   it('renders static HTML without reading related files, running scripts or retaining an advanced frame', async () => {
     const initial = props('<h1>Preview</h1><script src="./script.js"></script><p>Static content</p>')
     const basic = { ...initial, useInteractivePreview: ((select: (enabled: boolean) => unknown) => select(false)) as HtmlBodyProps['useInteractivePreview'] }
     const view = render(<HtmlBody {...basic} />)
-    const frame = screen.getByTitle(en.frame)
+    const frame = await screen.findByTitle(en.frame)
     expect(frame.getAttribute('name')).toBe(`dsh-sidebar-html-${TAB_ID}`)
     expect(frame.getAttribute('sandbox')).toBe('')
     expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'")
@@ -155,8 +170,8 @@ describe('HtmlBody', () => {
     view.rerender(<HtmlBody {...basic} />)
     expect(advanced.isConnected).toBe(false)
     expect(revoke).toHaveBeenCalledOnce()
-    view.rerender(<HtmlBody {...basic} content={{ kind: 'bytes', data: new Uint8Array([255]) }} />)
-    expect(screen.getByRole('alert').textContent).toBe(en.failed)
+    view.rerender(<HtmlBody {...basic} content={{ kind: 'bytes', data: new Blob([Uint8Array.of(255)]) }} />)
+    expect((await screen.findByRole('alert')).textContent).toBe(en.failed)
   })
 
   it('follows the shared developer-tools preference from loading through a stored false to enabled', async () => {
@@ -172,10 +187,10 @@ describe('HtmlBody', () => {
       readRelated,
     }
     const view = render(<HtmlBody {...scripted} />)
-    expect(screen.getByTitle(en.frame).getAttribute('sandbox')).toBe('')
+    expect((await screen.findByTitle(en.frame)).getAttribute('sandbox')).toBe('')
     expect(readRelated).not.toHaveBeenCalled()
     act(() => { host.publish({ status: 'ready', value: { enabled: false } }) })
-    expect(screen.getByTitle(en.frame).getAttribute('sandbox')).toBe('')
+    expect((await screen.findByTitle(en.frame)).getAttribute('sandbox')).toBe('')
     expect(readRelated).not.toHaveBeenCalled()
     act(() => { host.publish({ value: { enabled: true } }) })
     const advanced = await screen.findByTitle(en.frame)
@@ -217,7 +232,7 @@ describe('HtmlBody', () => {
   it('reports invalid bytes and Blob creation failures without leaving a previous frame running', async () => {
     const view = render(<HtmlBody {...props()} />)
     await screen.findByTitle(en.frame)
-    view.rerender(<HtmlBody {...props()} content={{ kind: 'bytes', data: new Uint8Array([255]) }} />)
+    view.rerender(<HtmlBody {...props()} content={{ kind: 'bytes', data: new Blob([Uint8Array.of(255)]) }} />)
     expect((await screen.findByRole('alert')).textContent).toBe(en.failed)
     expect(screen.queryByTitle(en.frame)).toBeNull()
     expect(revoke).toHaveBeenCalledWith('blob:https://preview.invalid/1')
@@ -242,7 +257,7 @@ describe('HtmlBody', () => {
       readRelated: bytes,
     } as unknown as HtmlBodyProps
     const view = render(<HtmlBody {...initial} />)
-    expect(bytes).toHaveBeenCalledOnce()
+    await waitFor(() => { expect(bytes).toHaveBeenCalledOnce() })
     expect(bytes).toHaveBeenCalledWith(initial.resourceAddress, './app.js', expect.any(AbortSignal))
     const readSignal = bytes.mock.calls[0]?.[2] as AbortSignal
     view.unmount()

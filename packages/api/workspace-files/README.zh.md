@@ -31,8 +31,7 @@ kind: "package-reference"
 |---|---|---|
 | `stat(sessionId, location)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 已授权主机上绝对路径普通文件的身份、版本与大小，不含内容 |
 | `read(sessionId, location, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | 已授权主机上绝对路径处文本文件（UTF-8，或由字节序标记指明的 UTF-16 LE/BE）的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
-| `find(sessionId, location, request)` | `WorkspaceFileFind` = stat + `{ matches, truncated }` | 绝对路径处整个文本文件内的查询匹配（编码同 `read`）：默认字面匹配，可要求区分大小写或正则，截断到 `maxFindResults` |
-| `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；相对 `location.path` 需传入绝对 `baseFile` |
+| `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 完整文件或字节范围在 Host 上是 `Uint8Array`，在浏览器中是 `Blob`；相对 `location.path` 需传入绝对 `baseFile` |
 | `list(sessionId, location)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 限定在 Session 于 `location.hostId` 已授权根内的单个目录直接子项 |
 | `search(sessionId, location, { query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | `location.path`（须位于 `location.hostId` 的已授权根内）中名称或相对路径包含查询的条目 |
 | `changes(sessionId, location)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或限定在工作区授权根内目录直接子项的失效通知 |
@@ -41,7 +40,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 寻址与路径
 
-全部七个 RPC 均接收 `WorkspaceLocation`（`{ path, hostId? }`），并按 `scope.roots` 授权 `location.hostId`（省略 `hostId` 选择 `{ kind: 'local' }`，字符串选择 `{ kind: 'exec-host', id }`）。`read`、`find`、未提供 `options.baseFile` 的 `readBytes`、`stat`、`changes`、`list` 与 `search` 均要求绝对 `location.path`，相对路径以 `gateway/bad-request` 拒绝。对于单文件操作，由已授权主机文件系统（本机走 `ctx.fs`，远程执行主机走 `ctx.execHosts`）决定路径是否可读，不额外施加工作区包含限制。`readBytes` 携带绝对 `options.baseFile` 时，从基准文件所在目录解析相对 `location.path`；两个文件均执行普通文件检查，空路径、相对 `baseFile`、绝对目标、URL 或含 NUL 的目标均被拒绝。文件结果报告目标主机执行环境中的绝对路径。`list`、`search` 以及目录 `changes` 强制检查 `location.path` 位于 Session 在 `location.hostId` 上已授权的 `rootDir` 绑定之内。
+全部六个 RPC 均接收 `WorkspaceLocation`（`{ path, hostId? }`），并按 `scope.roots` 授权 `location.hostId`（省略 `hostId` 选择 `{ kind: 'local' }`，字符串选择 `{ kind: 'exec-host', id }`）。`read`、未提供 `options.baseFile` 的 `readBytes`、`stat`、`changes`、`list` 与 `search` 均要求绝对 `location.path`，相对路径以 `gateway/bad-request` 拒绝。对于单文件操作，由已授权主机文件系统（本机走 `ctx.fs`，远程执行主机走 `ctx.execHosts`）决定路径是否可读，不额外施加工作区包含限制。`readBytes` 携带绝对 `options.baseFile` 时，从基准文件所在目录解析相对 `location.path`；两个文件均执行普通文件检查，空路径、相对 `baseFile`、绝对目标、URL 或含 NUL 的目标均被拒绝。文件结果报告目标主机执行环境中的绝对路径。`list`、`search` 以及目录 `changes` 强制检查 `location.path` 位于 Session 在 `location.hostId` 上已授权的 `rootDir` 绑定之内。
 
 ### 分页
 
@@ -49,13 +48,13 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 二进制读取
 
-`read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。窗口以 `Uint8Array` 类型的 `data` 返回，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
+`read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。`data` 字段包含窗口内容，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
 
-必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 直接返回 `Uint8Array<ArrayBuffer>`，无需 base64 解码。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
+必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。Office 预览等 Host 服务可对绝对 `location.path` 调用进程内 `readFileBytes(scope, location, maxBytes, signal)` 方法，在 `location.hostId` 对应的已授权主机上按自有 `maxBytes` 上限读取完整文件；远端 `exec-host` 传输通过 `readByteRange` 分块读取并在读后复核文件身份、版本与大小（传输中途变更时返回 `workspace-file/changed`），并在无界缓冲前以 `workspace-file/too-large` 拒绝超限源文件。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 将附件作为 `Blob` 返回。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
 
 ### 文件读取与目录检查
 
-每个带路径的操作都先通过 `lstat` 拒绝不存在的路径或错误的文件类型；读取文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果的路径相对于匹配的最具体的授权根目录。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 在监听目标为目录时执行同一检查。文件操作随后通过已授权的主机文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页解码 UTF-8 与带字节序标记的 UTF-16 LE/BE，其余一律拒绝（包括页上的 NUL 字节）；字节读取不解码内容。`find` 经由与 `read` 相同的文本解码单遍扫描整个文件，仅保留当前行在内存中，报告每个匹配的 1 基行号与行内跨度；空查询或非法正则在打开任何文件之前就是 `gateway/bad-request`，匹配行预览截断到 200 码元。空路径、相对路径或以 `~` 开头的路径是 `gateway/bad-request`，但 `readBytes` 传入 `baseFile` 时的相对目标除外。
+每个带路径的操作都先通过 `lstat` 拒绝不存在的路径或错误的文件类型；读取文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果的路径相对于匹配的最具体的授权根目录。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 在监听目标为目录时执行同一检查。文件操作随后通过已授权的主机文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页还拒绝无效 UTF-8 与 NUL 字节；字节读取不解码内容。空路径、相对路径或以 `~` 开头的路径是 `gateway/bad-request`，但 `readBytes` 传入 `baseFile` 时的相对目标除外。
 
 <a id="search"></a>
 ### 搜索
@@ -79,7 +78,6 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 | `maxFileBytes` | `33554432`（32 MiB） | `readBytes` 未传 `range` 时的完整文件字节上限（含）；更大文件以 `too-large` 失败 |
 | `maxLines` | `5000` | 页大小的缺省值与上限（行）；更大的 `limit` 被拒绝 |
 | `maxEntries` | `2000` | 返回目录条目数上限；其余丢弃并报告截断 |
-| `maxFindResults` | `500` | 返回查找匹配数上限；扫描到此为止并置 `truncated` |
 | `search.maxResults` | `512` | 返回匹配数上限；更多匹配置 `truncated` |
 | `search.maxEntries` | `100000` | 处理 rg 输出的文件数上限；发现额外文件时启动按路径排序的列举，该列举中再出现额外文件时终止进程并置 `incomplete` |
 | `search.graceMs` | `3000` | 进程终止宽限期（毫秒） |
@@ -90,7 +88,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 
@@ -112,7 +110,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 设计概念
 
-经 `ctx.fs`（本机）或 `ctx.execHosts`（远程）的读取使用已授权主机的读取权限；沙箱后端限制写与编辑，而不限制读取。`src/scope-auth.ts` 中的 `workspaceFileScope` Typert lookup 从 live Session 的沙箱工作区根和活动执行主机，或 stored Session 经校验的投影缓存或经持久化版本校验的 `sessionQuery.observeSession()` 观察结果导出 `WorkspaceFileScope`（`{ sessionId, roots }`），无法校验授权时默认拒绝。本服务增加普通文件检查与有界传输，根目录包含检查只属于目录列举、搜索与目录监听。页从 `streamText` 切出，后者逐块解码 UTF-8 与带字节序标记的 UTF-16，其余拒绝：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
+经 `ctx.fs`（本机）或 `ctx.execHosts`（远程）的读取使用已授权主机的读取权限；沙箱后端限制写与编辑，而不限制读取。`src/scope-auth.ts` 中的 `workspaceFileScope` Typert lookup 从 live Session 的沙箱工作区根和活动执行主机，或 stored Session 经校验的投影缓存或经持久化版本校验的 `sessionQuery.observeSession()` 观察结果导出 `WorkspaceFileScope`（`{ sessionId, roots }`），无法校验授权时默认拒绝。本服务增加普通文件检查与有界传输，根目录包含检查只属于目录列举、搜索与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
 
 完整文件读取将大小上限检查交给 `fs.readBytes`，并通过二进制 Remote 返回原始字节。
 

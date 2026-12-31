@@ -11,11 +11,11 @@ export interface DocumentTextPage {
 
 /**
  * Ordinary file contents, or a request for the selected renderer to load its content.
- * Byte arrays are transient UI input, never persisted layout or Session data.
+ * Blobs are transient UI input, never persisted layout or Session data.
  */
 export type DocumentContent =
   | { readonly kind: 'text'; readonly text: string; readonly pages: readonly DocumentTextPage[]; readonly eof: boolean }
-  | { readonly kind: 'bytes'; readonly data: Uint8Array<ArrayBuffer> }
+  | { readonly kind: 'bytes'; readonly data: Blob }
   | {
     readonly kind: 'renderer'
     /** Changes on reload or implementation replacement; retained contents belong to one revision. */
@@ -27,14 +27,6 @@ export type DocumentContent =
     /** Cancel the current load and start a new revision. */
     readonly reload: () => void
   }
-
-/** What the owner's find bar reports to bodies that can mark matches. */
-export interface DocumentFindMarks {
-  /** Match spans by 1-based line; a line without a match is absent. */
-  readonly spansByLine: ReadonlyMap<number, readonly { readonly start: number; readonly end: number }[]>
-  /** The 1-based line the current match lies on, when one is current. */
-  readonly currentLine: number | undefined
-}
 
 /** Content and viewing inputs shared by document bodies and nested PDF presentation. */
 export interface DocumentBodyOwner {
@@ -54,8 +46,6 @@ export interface DocumentBodyOwner {
    * @param navigation - optional renderer-owned line reveal and scroll restoration; absent uses DOM rows and writes scrollTop directly.
    */
   readonly scrollportRef: (scrollport: HTMLElement | null, navigation?: DocumentScrollNavigation) => void
-  /** Live find marks, while the owner's find bar holds results; bodies without marks ignore it. */
-  readonly find?: DocumentFindMarks
 }
 
 /** Navigation a virtualized renderer performs itself because the owner cannot see its unmounted rows. */

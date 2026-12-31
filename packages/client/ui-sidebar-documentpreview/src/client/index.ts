@@ -21,12 +21,11 @@ import { TextTitle } from './TextTitle.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
-import { createFind, createReadPage, locationOf } from './rpc.ts'
+import { createReadPage, locationOf } from './rpc.ts'
 import { createTextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
 import { documentTabInfoFactory } from './document/contract.ts'
-import { apply as registerText } from './text/index.ts'
 import { apply as registerMarkdown } from './markdown/index.ts'
 import { apply as registerHtml } from './html/index.ts'
 import { apply as registerImage } from './image/index.ts'
@@ -44,9 +43,9 @@ import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
 export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
 export type { TextInjected } from './face.ts'
-export type { ReadDocumentBytes, DocumentFileBytes, FindWorkspaceFile, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
-export type { FindState, TextPage, TextState, TextStore, TextTabState } from './store.ts'
-export type { DocumentContent, DocumentFindMarks, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './document/contract.ts'
+export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
+export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
+export type { DocumentContent, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -80,7 +79,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /**
  * Required browser services: the tab registry, the slot registry, copy, and the
- * workspace Remote for bytes, paged text reads, and whole-file finds.
+ * workspace Remote for bytes and paged text reads.
  */
 export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag']
 
@@ -100,7 +99,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   const face = textFace(
     createReadPage(ctx.remote),
     (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
-    createFind(ctx.remote),
     ctx.resources,
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
@@ -129,7 +127,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     { name: 'sidebar.right.pane.tab.title', key: TEXTPREVIEW_ID },
     TextTitle,
   )), 'ui-sidebar-documentpreview: text title')
-  registerText(ctx)
   registerMarkdown(ctx)
   registerHtml(ctx)
   registerImage(ctx)

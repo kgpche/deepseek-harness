@@ -11,15 +11,13 @@ import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 // Merges the generated `workspaceFiles` namespace into the Remote face.
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileBytes, WorkspaceFileFind, WorkspaceFileFindRequest, WorkspaceFileText, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
+import type { WorkspaceFileBytes, WorkspaceFileText, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
-/**
- * The slice of the Client Remote this package calls: the generated `workspaceFiles.read`, one page of
- * lines per call, and `workspaceFiles.find`, the whole-file scan behind the plain-text find bar.
- */
+/** The slice of the Client Remote this package calls: the generated `workspaceFiles.read`, one page of lines per call. */
 export interface WorkspaceFilesReadRemote {
-  readonly workspaceFiles: Pick<ClientRemote['workspaceFiles'], 'find' | 'read'>
+  readonly workspaceFiles: Pick<ClientRemote['workspaceFiles'], 'read'>
 }
 
 /**
@@ -84,37 +82,13 @@ export function createReadPage(remote: WorkspaceFilesReadRemote): ReadWorkspaceF
   return (sessionId, location, offset, signal) => remote.workspaceFiles.read(sessionId, location, { offset }, signal)
 }
 
-/**
- * The whole-file find one run performs, injected so the face stays host-free.
- * @param sessionId - the Session authorizing the scan.
- * @param location - the wire location of the file on its addressed host.
- * @param request - the query and its matching options.
- * @param signal - cancels the call.
- * @returns the matches, or the failure the Host declares.
- */
-export type FindWorkspaceFile = (
-  sessionId: SessionId,
-  location: WorkspaceLocation,
-  request: WorkspaceFileFindRequest,
-  signal?: AbortSignal,
-) => Promise<RemoteResult<WorkspaceFileFind>>
-
-/**
- * Bind the whole-file find to one Remote face.
- * @param remote - the Client Remote carrying the `workspaceFiles` namespace.
- * @returns the find the face performs.
- */
-export function createFind(remote: WorkspaceFilesReadRemote): FindWorkspaceFile {
-  return (sessionId, location, request, signal) => remote.workspaceFiles.find(sessionId, location, request, signal)
-}
-
-/** Document bytes borrowed read-only by renderers; copy before transferring to a Worker. */
-export type DocumentFileBytes = WorkspaceFileBytes<Uint8Array<ArrayBuffer>>
+/** The complete file snapshot returned by the generated Client Remote. */
+export type DocumentFileBytes = RemoteDecoded<WorkspaceFileBytes>
 
 /**
  * Read a complete file through the Host endpoint.
  * @param file - Session and path decoded from the tab address.
  * @param signal - owning tab lifetime.
- * @returns complete native bytes, including declared failures.
+ * @returns a file Blob and metadata, including declared failures.
  */
 export type ReadDocumentBytes = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<DocumentFileBytes>>

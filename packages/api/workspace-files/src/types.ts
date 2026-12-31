@@ -77,8 +77,8 @@ export interface WorkspaceByteReadOptions {
 }
 
 /**
- * One byte window of a workspace file as a Client reads it: raw bytes, no text
- * decoding and no binary rejection. `bytes` is the complete file's size.
+ * Host byte window before Remote encoding. The browser receives a Blob in the data field.
+ * `bytes` is the complete file's size.
  */
 export interface WorkspaceFileBytes<Data extends Uint8Array = Uint8Array> extends WorkspaceFileStat {
   /** First byte of the window, as requested. */
@@ -200,40 +200,6 @@ export type WorkspaceFileWatchFrame =
   | { readonly kind: 'ready' }
   | { readonly kind: 'change'; readonly change: WorkspaceFileChange }
 
-/** How one `find` matches lines against its query. */
-export interface WorkspaceFileFindOptions {
-  /** Match the query's characters exactly. Defaults to case-insensitive. */
-  readonly caseSensitive?: boolean
-  /** Treat the query as a regular expression. Defaults to a literal substring. */
-  readonly regex?: boolean
-}
-
-/** What one `find` searches for. */
-export interface WorkspaceFileFindRequest extends WorkspaceFileFindOptions {
-  /** The literal substring or regular expression to search for. */
-  readonly query: string
-}
-
-/** One query occurrence on one line of the searched file. */
-export interface WorkspaceFileMatch {
-  /** 1-based line the match lies on. */
-  readonly lineNumber: number
-  /** Inclusive start of the match, in code-unit offsets within {@link line}. */
-  readonly start: number
-  /** Exclusive end of the match, in code-unit offsets within {@link line}. */
-  readonly end: number
-  /** The whole matched line, previewed to the configured per-line cap. */
-  readonly line: string
-}
-
-/** The matches one `find` returns for a file. */
-export interface WorkspaceFileFind extends WorkspaceFileStat {
-  /** Matches in file order, cut to the configured result cap. */
-  readonly matches: readonly WorkspaceFileMatch[]
-  /** Whether the result cap stopped the scan before the file's end. */
-  readonly truncated: boolean
-}
-
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** Search cannot run: missing subprocess, launch/execution failure, or configured timeout. */
@@ -253,6 +219,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/outside-workspace': { readonly path: string }
     /** The requested page exceeds the configured byte cap; nothing is returned. */
     'workspace-file/too-large': { readonly path: string; readonly limit: number }
+    /** The file changed, moved, or disappeared while being read. */
+    'workspace-file/changed': { readonly path: string }
     /** The content read so far is not decodable UTF-8 text, or the page carries NUL bytes. */
     'workspace-file/not-text': { readonly path: string }
     /** The path is not a regular file, so it has no text to read. */

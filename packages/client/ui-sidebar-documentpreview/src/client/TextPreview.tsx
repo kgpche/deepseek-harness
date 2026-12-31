@@ -11,7 +11,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
-  IconRefreshOutlineRegular, IconSearchOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
+  IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
@@ -22,18 +22,17 @@ import { revealableDirectory } from './directory-handoff.ts'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
-import { FindBar } from './FindBar.tsx'
 import { hostFileOf } from './rpc.ts'
 import type { TextStore } from './store.ts'
-import type { DocumentContent, DocumentFindMarks, DocumentScrollNavigation } from './document/contract.ts'
+import type { DocumentContent, DocumentScrollNavigation } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
 import { unviewableBinaryPath } from './document/unviewable.ts'
-import { PLAIN_BODY_ID } from './text/index.ts'
+import { CODE_BODY_ID } from './code/index.ts'
 import { clearLineMark, loadedPages, lastLineLoaded, markLine, scrollToLine } from './text/lines.ts'
 import css from './TextPreview.module.css'
 
-export { linesOf, loadedPages, lastLineLoaded, scrollToLine } from './text/lines.ts'
+export { loadedPages, lastLineLoaded, scrollToLine } from './text/lines.ts'
 export type { LoadedPage } from './text/lines.ts'
 
 /** Private registration inputs; the framework binds each `hooks` source to its `use<Name>` hook. */
@@ -65,13 +64,12 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, runFind, useDocumentPreviews, renderSlot, renderFactorySlot, t,
+  loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
   const { navigation, signal } = tab
-  const [findFocus, setFindFocus] = useState(0)
   const meta = useResource<'file'>(tab.contentId)
   const canRead = meta.status !== 'none'
   const file = useMemo(() => hostFileOf(tab.contentId), [tab.contentId])
@@ -82,8 +80,8 @@ export function TextPreview({
     const matched = matchingDocumentPreviews(definitions, file.path)
     if (matched.length > 0 && binaryDocumentPath(definitions, file.path)) return matched
     if (matched.length === 0 && unviewable) return matched
-    const fallback = definitions.find(definition => definition.id === PLAIN_BODY_ID)
-    return fallback === undefined ? matched : [...matched, fallback]
+    const fallback = definitions.find(definition => definition.id === CODE_BODY_ID)
+    return fallback === undefined || matched.includes(fallback) ? matched : [...matched, fallback]
   }, [definitions, file.path, unviewable])
   const selected = candidates.find(candidate => candidate.id === state?.rendererId) ?? candidates[0]
   const mode = selected?.loading
@@ -199,38 +197,6 @@ export function TextPreview({
     selected?.id, mode, file, canRead, meta.value?.version, scrollport, scrollportRevision,
   ])
 
-  // Land the find bar's current match exactly like a line navigation: a match
-  // beyond the loaded pages loads the next page until covered or the file
-  // ends; a held match scrolls to once, remembered so unrelated writes cannot
-  // re-land it.
-  const find = state?.find
-  const findMatch = find !== undefined && find.index >= 0 ? find.matches[find.index] : undefined
-  useEffect(() => {
-    const body = scrollport
-    if (body === null || mode !== 'text-pages' || current === undefined || findMatch === undefined) return
-    if (findMatch.lineNumber > loadedThrough && !current.eof) {
-      if (!current.loading && current.failure === undefined && canRead) {
-        loadPage(tab.id, file, loadedThrough + 1, signal, meta.value?.version)
-      }
-      return
-    }
-    if (find?.index === find?.landed) return
-    // A renderer-owned scrollport reveals the line after its own measurement and
-    // its scroll event records the landing; a DOM row lands here.
-    const owned = navigationRef.current
-    if (owned === undefined) {
-      if (!scrollToLine(body, findMatch.lineNumber)) return
-      actions.scrolled(tab.id, body.scrollTop)
-    } else {
-      owned.revealLine(findMatch.lineNumber)
-    }
-    actions.findLanded(tab.id)
-  }, [
-    findMatch?.lineNumber, find?.index, find?.landed, find, loadedThrough, current?.eof, current?.loading,
-    current?.failure, mode, canRead, file, tab.id, loadPage, signal, meta.value?.version, actions, scrollport,
-    scrollportRevision,
-  ])
-
   const rendererReload = useCallback((): void => {
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
@@ -303,46 +269,6 @@ export function TextPreview({
     renderFactorySlot,
   }
   const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
-  // Marks the selected body can draw while the bar holds settled matches;
-  // bodies that cannot mark (images, PDFs) simply ignore them. A body with its
-  // own find keeps the bar out.
-  const findAvailable = mode === 'text-pages' && selected?.ownFind !== true
-  const findOpen = findAvailable && state?.findOpen === true
-  const findMarks = useMemo<DocumentFindMarks | undefined>(() => {
-    if (!findOpen || find === undefined || find.matches.length === 0) return undefined
-    const spansByLine = new Map<number, { start: number; end: number }[]>()
-    for (const match of find.matches) {
-      const spans = spansByLine.get(match.lineNumber) ?? []
-      spans.push({ start: match.start, end: match.end })
-      spansByLine.set(match.lineNumber, spans)
-    }
-    return { spansByLine, currentLine: findMatch?.lineNumber }
-  }, [findOpen, find, findMatch?.lineNumber])
-  const runCurrentFind = useCallback((): void => {
-    if (find === undefined || find.query.length === 0) return
-    runFind(tab.id, file, {
-      query: find.query,
-      ...find.caseSensitive ? { caseSensitive: true } : {},
-      ...find.regex ? { regex: true } : {},
-    }, signal)
-  }, [runFind, find?.query, find?.caseSensitive, find?.regex, tab.id, file, signal])
-  const editFind = useCallback((query: string): void => { actions.findEdited(tab.id, query) }, [actions, tab.id])
-  // The run names the flags the toggle is moving to, which this render's props cannot see yet.
-  const toggleFind = useCallback((flag: 'caseSensitive' | 'regex'): void => {
-    actions.findToggled(tab.id, flag)
-    // The bar draws only over a defined find state.
-    /* v8 ignore next -- unreachable while the bar is mounted. */
-    if (find === undefined || find.query.length === 0) return
-    const caseSensitive = flag === 'caseSensitive' ? !find.caseSensitive : find.caseSensitive
-    const regex = flag === 'regex' ? !find.regex : find.regex
-    runFind(tab.id, file, {
-      query: find.query,
-      ...caseSensitive ? { caseSensitive: true } : {},
-      ...regex ? { regex: true } : {},
-    }, signal)
-  }, [actions, tab.id, find, runFind, file, signal])
-  const stepFind = useCallback((delta: 1 | -1): void => { actions.findStepped(tab.id, delta) }, [actions, tab.id])
-  const closeFind = useCallback((): void => { actions.findClosed(tab.id) }, [actions, tab.id])
 
   // The tab is on its way to the file browser: it shows the ordinary progress
   // line rather than the file's failure, which never described what the reader
@@ -356,7 +282,7 @@ export function TextPreview({
       </PreviewFrame>
     )
   }
-  // A known binary suffix with no matching renderer never reads: no plain-text
+  // A known binary suffix with no matching renderer never reads: no code viewer
   // fallback, no viewer control, only the path, the unsupported line, and the
   // contributions that hand the file to the Host.
   if (selected === undefined && unviewable) {
@@ -479,25 +405,6 @@ export function TextPreview({
               </button>
             </Tooltip>
           </span>
-          {findAvailable && (
-            // The find bar's only entry: `primary+KeyF` is reserved application-wide by the code
-            // viewer's Find in file, so plain-text pages open their bar from this control.
-            <Tooltip label={t('find.command')} side="bottom" delayMs={500}>
-              <button
-                type="button"
-                className={css.tool}
-                aria-label={t('find.aria')}
-                aria-expanded={state.findOpen}
-                data-textpreview-tool="find"
-                onClick={() => {
-                  actions.findOpened(tab.id)
-                  setFindFocus(value => value + 1)
-                }}
-              >
-                <IconSearchOutlineRegular />
-              </button>
-            </Tooltip>
-          )}
           {/* Preview and file-tree refresh controls own different reload lifecycles and locale namespaces. */}
           {/* jscpd:ignore-start */}
           <Tooltip label={t('reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
@@ -539,22 +446,9 @@ export function TextPreview({
         {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
           <LoadingIndicator label={t('loading')} />
         )}
-        {findOpen && find !== undefined && (
-          <FindBar
-            find={find}
-            focusRequest={findFocus}
-            onQuery={editFind}
-            onToggle={toggleFind}
-            onRun={runCurrentFind}
-            onStep={stepFind}
-            onClose={closeFind}
-            t={t}
-          />
-        )}
         {content !== undefined && renderSlot('sidebar.right.tab.document', {
           resourceAddress: tab.contentId, content, wrap: state.wrap, scrollportRef: bindScrollport,
           addResource: add, setResources: set,
-          ...findMarks === undefined ? {} : { find: findMarks },
         }, {
           entryKey: selected.id, hookContext: useTabInfo,
           fallback: <p className={css.statusLine}>{t('rendererUnavailable', { name: selected.title() })}</p>,

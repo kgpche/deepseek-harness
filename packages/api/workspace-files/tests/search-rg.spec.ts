@@ -302,8 +302,6 @@ it('fills every search default when the search group is omitted', () => {
     maxFileBytes: 32 * 1024 * 1024,
     maxLines: 5000,
     maxEntries: 7,
-    // The fork's per-file find cap is a sibling default of the search budgets.
-    maxFindResults: 500,
     search: { maxResults: 512, maxEntries: 100000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },
   })
 })

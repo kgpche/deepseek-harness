@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/plain-text-find-bar/guide.md
+/:
+  en: 554e4f5b3fbfed6f
+  zh: 612db90e55276d45
+/the-plain-text-find-bar-is-removed-find-in-the-code-viewer:
+  en: 200319b03ad066ba
+  zh: af924ffbcd146a1b
+/the-plain-text-find-bar-is-removed-find-in-the-code-viewer/change:
+  en: fbbcf15d16d96ce1
+  zh: b4e33c74b71d0af3
+/the-plain-text-find-bar-is-removed-find-in-the-code-viewer/migration:
+  en: 94d280a8e453be80
+  zh: d64e6a98aefb41a9
